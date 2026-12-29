@@ -1,36 +1,48 @@
-# TCRA website (Taman Cuepacs Residents Association)
+# Residents association websites (pilot)
 
-Plain HTML/CSS/JS. No build step, no framework, no database. Upload the contents of `site/` to any web host.
+One template, one data file per association. A committee fills in a Google Form, you check it, and the site is published to GitHub Pages.
 
 ```
-site/            the website (upload this)
-  index.html about.html committee.html balai-raya.html
-  membership.html news.html gallery.html useful-contacts.html contact.html
-  css/style.css  js/main.js  images/
-tools/build.js   optional: regenerates the pages so header/footer stay identical (node tools/build.js)
+sites/<name>/site.json + images/   one folder per association (taman-cuepacs is the first)
+template/                          shared styling and scripts
+tools/build.js                     builds everything into dist/   (node tools/build.js)
+apps-script/Code.gs                Google Form -> GitHub
+.github/workflows/publish.yml      builds and publishes on every push to main
 ```
 
-Original files from the committee (logo .doc, committee .docx, photos) are left untouched in the project root.
+Addresses: the TCRA site stays at the Pages root; form-submitted sites appear at `<Pages address>/<name>/`.
 
-## Preview locally
-Open `site/index.html` in a browser, or run a static server in `site/`.
+Preview locally: `node tools/build.js`, then serve `dist/` with any static web server.
 
-## Before launch – placeholders
-Every piece of missing information is shown with a **yellow highlight** in square brackets, e.g. `[phone number]`.
-Search for `class="ph"` in `site/*.html` (or edit `tools/build.js` and re-run it) to find them all.
+## One-time setup
 
-Main items to fill in:
-- Phone, email, office/hall hours (contact page + footer)
-- Balai Raya: activity timetable and fees, hire rates, capacity/facilities, a photo
-- Membership: fee, form PDF, documents needed, where to pay
-- Real news items and event dates; Constitution PDF; useful contact numbers
-- Connect the contact form (see `js/main.js`): set the form's `action` to a form service (Formspree, Netlify Forms, etc.) and remove `data-placeholder`
+1. **Push** this repository to GitHub.
+2. **Pages source:** repository Settings > Pages > Build and deployment > Source: **GitHub Actions**. (The old `gh-pages` branch is then no longer used.)
+3. **Token:** GitHub Settings > Developer settings > Fine-grained tokens. Give it access to this repository only, with **Contents: Read and write**, and an expiry date.
+4. **Sheet:** create a new Google Sheet, open Extensions > Apps Script, paste in `apps-script/Code.gs` and save.
+5. In Apps Script, Project Settings > Script properties, add `GITHUB_REPO` (`owner/repository`) and `GITHUB_TOKEN`. Anyone who can edit the Sheet can reach the token, so do not share edit access.
+6. Reload the Sheet, then **Websites > Create the form**. Approve the permissions Google asks for.
+7. Open the form and add three **File upload** questions titled exactly `Logo`, `Committee photo` and `Gallery photos` (images only, 5 MB maximum). Google does not allow a script to add these.
 
-## To confirm with the committee
-- **ROS registration number**: the committee document says `PPM-003-10-20052002` (used in the footer/About page); the logo says "No. Pendaftaran 664".
-- Language: currently English only. Bahasa Melayu pages can be added later.
-- Hosting/domain not decided yet.
+## Publishing a submission
 
-## At launch
-- In `tools/build.js` set `DRAFT = false` and re-run, to remove the `noindex` tag (the draft is hidden from Google until then).
-- Add `sitemap.xml` / canonical URLs once the domain is known.
+1. Open the response Sheet and read the row. Check the text and photos.
+2. Optional: type a web address in the "Web address (optional)" column (otherwise the neighbourhood name is used).
+3. Click a cell in the row, then **Websites > Publish selected row**.
+4. The site is live a few minutes later. The result is written in "Publish status".
+
+To change a site, edit the row and publish it again. To remove one, delete its folder under `sites/` and push (it remains in the Git history; ask GitHub support or recreate the repository if it must be erased).
+
+## Limits of the pilot
+
+- The repository is public: everything published, including photos, is visible to anyone.
+- Photos must be JPG or PNG (iPhone HEIC files need converting). Camera location data is removed before upload.
+- One colour theme. Membership fee, hall rates, activity times and the contact form still show placeholders.
+- Form-built sites are marked `noindex`, so search engines skip them.
+- GitHub Pages is not meant for running a commercial hosting service. Move to a proper platform before charging anyone.
+
+## Editing the TCRA site
+
+Edit `sites/taman-cuepacs/site.json`, then commit and push. Yellow `[placeholders]` mark missing details. Set `"draft": false` at launch and `"siteUrl"` once the domain is known.
+
+To confirm with the committee: the ROS number (document says `PPM-003-10-20052002`, logo says "No. Pendaftaran 664").

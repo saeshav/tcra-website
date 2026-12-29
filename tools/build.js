@@ -1,112 +1,138 @@
 /*
-  TCRA website generator
-  ----------------------
-  Writes the plain HTML pages into ../site so the shared header/footer stay identical.
-  You do NOT need to run this to host the site – the output in /site is ready-to-upload HTML.
-  Re-run only if you want to change a page here:   node tools/build.js
+  Residents association website generator
+  ---------------------------------------
+  node tools/build.js
 
-  Anything that still needs real information is wrapped in <span class="ph">[...]</span>
-  (shown with a yellow highlight). Search the site for  class="ph"  to find every placeholder.
+  Reads every  sites/<slug>/site.json  (+ images/) and writes ready-to-host HTML to  dist/.
+  The site marked "primary": true goes to dist/ itself; the others go to dist/<slug>/.
+  Shared styling and scripts come from template/.
+
+  Everything in site.json is treated as untrusted text (it may come from the public form)
+  and is HTML-escaped. Missing details show as yellow [placeholders].
 */
 const fs = require('fs');
 const path = require('path');
 
-const OUT = path.join(__dirname, '..', 'site');
-const DRAFT = true; // true = adds <meta name="robots" content="noindex"> so Google ignores the draft. Set false at launch.
+const ROOT = path.join(__dirname, '..');
+const SITES = process.env.SITES_DIR || path.join(ROOT, 'sites');
+const DIST = process.env.DIST_DIR || path.join(ROOT, 'dist');
+const TEMPLATE = path.join(ROOT, 'template');
 
-// Set at launch, once the real domain is known, e.g. 'https://www.example.org' (no trailing slash).
-// While empty, the pages leave out canonical / og:url / og:image / absolute logo URLs rather than guess.
-const SITE_URL = '';
-// Optional link-preview image (path inside /site, ideally 1200x630). Used only when SITE_URL is set.
-const OG_IMAGE = null;
-// Path of the membership form PDF once uploaded, e.g. 'downloads/tcra-membership-form.pdf'.
-// While null, the Join Us page shows a clearly "not yet available" button instead of a dead link.
-const MEMBERSHIP_FORM = null;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,48}$/;
+const FILE = /^[a-z0-9][a-z0-9._-]*\.(jpg|jpeg|png|pdf)$/i;
 
-const SITE = 'Taman Cuepacs Residents Association';
-const SHORT = 'TCRA';
-const ROS = 'PPM-003-10-20052002';
-const ADDRESS_LINES = ['Balai Raya Taman Cuepacs', 'Jalan Koop 5A, Taman Cuepacs', '43200 Cheras, Selangor'];
-
+const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const ph = (t) => `<span class="ph">[${t}]</span>`;
-// Escape text for use inside an HTML attribute or <title>.
-const esc = (s) => s.replace(/&(?!amp;)/g, '&amp;').replace(/"/g, '&quot;');
-// "Read more" links need a unique name for screen-reader link lists.
+const orPh = (value, label) => (value ? esc(value) : ph(label));
 const more = (href, what, label = 'Read more') => `<a href="${href}">${label}<span class="sr-only"> about ${what}</span></a>`;
+const initials = (n) => n.replace(/^Dr\.\s*/, '').split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
 
-// Alt text (checked against the actual photos; describes only what is visible).
-const ALT = {
-  committee: 'Members of the TCRA committee standing side by side in front of a whiteboard',
-  protest: 'Residents of all ages holding handwritten placards, including "Provide walkway for our children" and "We senior citizens need proper walkways"',
-  tidy: 'Residents tidying a grass verge beside a road',
-  cleaning: 'A man using a hoe to clear a litter-strewn patch of roadside in front of terrace houses',
-  logo: 'Persatuan Penduduk Taman Cuepacs, Cheras, Selangor logo',
-};
-
+const svg = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const icons = {
-  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M21 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
-  hall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg>',
-  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
-  leaf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 22c0-4 3-9 9-12"/></svg>',
-  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
-  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/></svg>',
-  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
-  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  users: svg('<path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M21 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>'),
+  hall: svg('<path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/>'),
+  shield: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
+  leaf: svg('<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 22c0-4 3-9 9-12"/>'),
+  phone: svg('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>'),
+  mail: svg('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/>'),
+  pin: svg('<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>'),
+  clock: svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
 };
 
-const NAV = [
-  ['index.html', 'Home'],
-  ['about.html', 'About Us'],
-  ['committee.html', 'Committee'],
-  ['balai-raya.html', 'Balai Raya'],
-  ['news.html', 'News & Events'],
-  ['gallery.html', 'Gallery'],
-  ['contact.html', 'Contact'],
-];
+/* Pixel size of a PNG or JPEG, so images reserve their space while loading. */
+function imageSize(file) {
+  const b = fs.readFileSync(file);
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const marker = b[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
 
-function layout({ file, title, desc, body, hero }) {
-  const nav = NAV.map(([href, label]) => {
-    const cur = href === file ? ' aria-current="page"' : '';
-    return `<li><a href="${href}"${cur}>${esc(label)}</a></li>`;
-  }).join('\n          ');
-  const joinCur = file === 'membership.html' ? ' aria-current="page"' : '';
-  const fullTitle = esc(file === 'index.html' ? `${SITE} | Cheras, Selangor` : `${title} | ${SITE}`);
-  const pageUrl = SITE_URL ? `${SITE_URL}/${file === 'index.html' ? '' : file}` : '';
-  const ogImage = SITE_URL && OG_IMAGE ? `${SITE_URL}/${OG_IMAGE}` : '';
-  const org = {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    name: SITE,
-    alternateName: SHORT,
-    foundingDate: '2002',
-    address: {
-      '@type': 'PostalAddress',
-      streetAddress: 'Balai Raya Taman Cuepacs, Jalan Koop 5A, Taman Cuepacs',
-      postalCode: '43200',
-      addressLocality: 'Cheras',
-      addressRegion: 'Selangor',
-      addressCountry: 'MY',
-    },
+function buildSite(slug, cfg, outDir) {
+  const srcImages = path.join(SITES, slug, 'images');
+  const has = (f) => !!f && FILE.test(f) && fs.existsSync(path.join(srcImages, f));
+
+  // Plain-text values, escaped once here.
+  const SITE = esc(cfg.name);
+  const SHORT = esc(cfg.short || cfg.name);
+  const AREA = esc(cfg.area || cfg.name);
+  const TOWN = esc(cfg.town || '');
+  const STATE = esc(cfg.state || '');
+  const PLACE = [TOWN, STATE].filter(Boolean).join(', ');
+  const FOUNDED = esc(cfg.founded || '');
+  const ADDRESS = (cfg.address || []).map(esc);
+  const PHASE = cfg.phase ? ` ${esc(cfg.phase)}` : '';
+  const hall = cfg.hall && cfg.hall.name ? cfg.hall : null;
+  const HALL = hall ? esc(hall.name) : '';
+  const term = cfg.term ? ` ${esc(cfg.term)}` : '';
+  const activities = cfg.activities || [];
+  const news = (cfg.news || []).map((n, i) => ({ ...n, id: SLUG.test(n.id || '') ? n.id : `news-${i + 1}` }));
+  const photos = (cfg.photos || []).filter((p) => has(p.file));
+  const altOf = (file) => {
+    const p = photos.find((x) => x.file === file);
+    return esc((p && p.alt) || (file === cfg.committeePhoto ? `Committee of ${cfg.name}` : `Photo from ${cfg.name}`));
   };
-  // Google needs absolute URLs here, so these are added only once the domain is set.
-  if (SITE_URL) { org.url = `${SITE_URL}/`; org.logo = `${SITE_URL}/images/tcra-logo.png`; }
-  return `<!DOCTYPE html>
+  const img = (file, { alt, lazy, style } = {}) => {
+    const size = imageSize(path.join(srcImages, file));
+    return `<img src="images/${file}" alt="${alt === undefined ? altOf(file) : alt}"${size ? ` width="${size[0]}" height="${size[1]}"` : ''}${lazy ? ' loading="lazy"' : ''}${style ? ` style="${style}"` : ''}>`;
+  };
+  const CROP = 'aspect-ratio:16/10;object-position:center 60%';
+  const emblem = has(cfg.emblem) ? cfg.emblem : (has(cfg.logo) ? cfg.logo : '');
+  const emblemImg = emblem ? `<img src="images/${emblem}" alt="" width="58" height="46">` : '';
+  const siteUrl = /^https:\/\/[^\s"<>]+$/.test(cfg.siteUrl || '') ? cfg.siteUrl.replace(/\/$/, '') : '';
+  const form = /^[a-z0-9/._-]+\.pdf$/i.test(cfg.membershipForm || '') ? cfg.membershipForm : '';
+
+  const NAV = [
+    ['index.html', 'Home'],
+    ['about.html', 'About Us'],
+    ['committee.html', 'Committee'],
+    ...(hall ? [['balai-raya.html', HALL]] : []),
+    ['news.html', 'News &amp; Events'],
+    ['gallery.html', 'Gallery'],
+    ['contact.html', 'Contact'],
+  ];
+
+  function layout({ file, title, desc, body, hero }) {
+    const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === file ? ' aria-current="page"' : ''}>${label}</a></li>`).join('\n          ');
+    const fullTitle = file === 'index.html' ? [SITE, PLACE].filter(Boolean).join(' | ') : `${title} | ${SITE}`;
+    const pageUrl = siteUrl ? `${siteUrl}/${file === 'index.html' ? '' : file}` : '';
+    const ogImage = siteUrl && has(cfg.ogImage) ? `${siteUrl}/images/${cfg.ogImage}` : '';
+    const org = {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: cfg.name,
+      alternateName: cfg.short || undefined,
+      foundingDate: cfg.founded || undefined,
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: (cfg.address || []).slice(0, -1).join(', ') || (cfg.address || []).join(', '),
+        postalCode: cfg.postcode || undefined,
+        addressLocality: cfg.town || undefined,
+        addressRegion: cfg.state || undefined,
+        addressCountry: 'MY',
+      },
+    };
+    if (siteUrl) { org.url = `${siteUrl}/`; if (has(cfg.logo)) org.logo = `${siteUrl}/images/${cfg.logo}`; }
+    const jsonLd = JSON.stringify(org).replace(/</g, '\\u003c');
+    return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${fullTitle}</title>
-  <meta name="description" content="${esc(desc)}">${DRAFT ? '\n  <meta name="robots" content="noindex, nofollow">' : ''}${pageUrl ? `\n  <link rel="canonical" href="${pageUrl}">` : ''}
+  <meta name="description" content="${desc}">${cfg.draft !== false ? '\n  <meta name="robots" content="noindex, nofollow">' : ''}${pageUrl ? `\n  <link rel="canonical" href="${pageUrl}">` : ''}
   <meta property="og:title" content="${fullTitle}">
-  <meta property="og:description" content="${esc(desc)}">
+  <meta property="og:description" content="${desc}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="${SITE}">
   <meta property="og:locale" content="en_MY">${pageUrl ? `\n  <meta property="og:url" content="${pageUrl}">` : ''}${ogImage ? `\n  <meta property="og:image" content="${ogImage}">` : ''}
-  <meta name="theme-color" content="#1f5c3a">
-  <link rel="icon" type="image/png" href="images/tcra-emblem.png">
+  <meta name="theme-color" content="#1f5c3a">${emblem ? `\n  <link rel="icon" href="images/${emblem}">` : ''}
   <link rel="stylesheet" href="css/style.css">
   <script type="application/ld+json">
-  ${JSON.stringify(org)}
+  ${jsonLd}
   </script>
 </head>
 <body>
@@ -115,14 +141,14 @@ function layout({ file, title, desc, body, hero }) {
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html" aria-label="${SITE} – home">
-        <img src="images/tcra-emblem.png" alt="" width="58" height="46">
-        <span class="brand-text"><strong>Taman Cuepacs</strong><span>Residents Association</span></span>
+        ${emblemImg}
+        <span class="brand-text"><strong>${esc((cfg.brand || [])[0] || cfg.area || cfg.name)}</strong><span>${esc((cfg.brand || [])[1] || 'Residents Association')}</span></span>
       </a>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Menu</button>
       <nav class="main-nav" id="main-nav" aria-label="Main">
         <ul>
           ${nav}
-          <li><a class="nav-cta" href="membership.html"${joinCur}>Join Us</a></li>
+          <li><a class="nav-cta" href="membership.html"${file === 'membership.html' ? ' aria-current="page"' : ''}>Join Us</a></li>
         </ul>
       </nav>
     </div>
@@ -138,17 +164,17 @@ ${body}
       <div class="footer-grid">
         <div>
           <div class="footer-brand">
-            <img src="images/tcra-emblem.png" alt="" width="58" height="46">
+            ${emblemImg}
             <strong>${SITE}</strong>
           </div>
-          <p>Working together for a clean, vibrant and safe neighbourhood in Taman Cuepacs, Cheras.</p>
-          <p>ROS Registration No.: ${ROS}</p>
+          <p>Working together for a clean, vibrant and safe neighbourhood in ${AREA}${TOWN ? `, ${TOWN}` : ''}.</p>
+          ${cfg.ros ? `<p>ROS Registration No.: ${esc(cfg.ros)}</p>` : ''}
         </div>
         <div>
           <h2>Explore</h2>
           <nav aria-label="Footer">
             <ul class="footer-links">
-              ${NAV.map(([h, l]) => `<li><a href="${h}">${esc(l)}</a></li>`).join('\n              ')}
+              ${NAV.map(([h, l]) => `<li><a href="${h}">${l}</a></li>`).join('\n              ')}
               <li><a href="membership.html">Join Us</a></li>
               <li><a href="useful-contacts.html">Useful Contacts</a></li>
             </ul>
@@ -157,15 +183,15 @@ ${body}
         <div>
           <h2>Contact</h2>
           <address>
-            ${ADDRESS_LINES.join('<br>')}<br>
-            Tel: ${ph('phone number')}<br>
-            Email: ${ph('email address')}
+            ${ADDRESS.join('<br>')}<br>
+            Tel: ${orPh(cfg.phone, 'phone number')}<br>
+            Email: ${orPh(cfg.email, 'email address')}
           </address>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 ${SITE}. All rights reserved.</span>
-        <span>Registered with the Registrar of Societies (ROS), Malaysia.</span>
+        <span>© ${new Date().getFullYear()} ${SITE}. All rights reserved.</span>
+        ${cfg.ros ? '<span>Registered with the Registrar of Societies (ROS), Malaysia.</span>' : ''}
       </div>
     </div>
   </footer>
@@ -174,34 +200,55 @@ ${body}
 </body>
 </html>
 `;
-}
+  }
 
-function pageHero(title, lead, crumb) {
-  return `    <section class="page-hero">
+  const pageHero = (title, lead, crumb) => `    <section class="page-hero">
       <div class="container">
         <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Home</a></li><li aria-current="page">${crumb || title}</li></ol></nav>
         <h1>${title}</h1>
         <p>${lead}</p>
       </div>
     </section>`;
-}
 
-const pages = {};
+  const pages = {};
 
-/* ------------------------------------------------------------------ HOME */
-pages['index.html'] = layout({
-  file: 'index.html',
-  title: 'Home',
-  desc: 'Taman Cuepacs Residents Association (TCRA): neighbours in Cheras, Selangor working together for a clean, vibrant and safe community since 2002.',
-  hero: `    <section class="hero">
+  /* HOME */
+  const homeNews = news.filter((n) => n.home !== false).sort((a, b) => (a.homeOrder || 1) - (b.homeOrder || 1)).slice(0, 3);
+  const newsMeta = (n) => `<div class="meta"><span class="tag">${esc(n.tag || 'News')}</span><span>${orPh(n.date, 'date')}</span></div>`;
+  const sampleNote = cfg.sampleNews ? `<p><strong>Note:</strong> these are sample stories to show the layout. ${ph('Replace with real announcements and dates')}</p>` : '';
+  const facts = [
+    FOUNDED ? [`Since ${FOUNDED}`, 'Registered residents association'] : ['Residents association', `Serving ${AREA}`],
+    ['Elected committee', 'Chosen by members under our Constitution'],
+    ['Open to all residents', `Every resident of ${AREA} can join`],
+    hall ? [HALL, `Community hall run and maintained by ${SHORT}`] : ['Community first', 'Run by resident volunteers'],
+  ];
+  const whatCard = (icon, title, text, link) => `<article class="card">
+            <div class="icon">${icon}</div>
+            <h3>${title}</h3>
+            <p>${text}</p>
+            <p class="card-link">${link}</p>
+          </article>`;
+  const cards = [
+    whatCard(icons.users, 'Sports &amp; social life', esc(cfg.socialSummary || (activities.length ? `${activities.join(', ')}, plus social gatherings that build community spirit.` : 'Activities and social gatherings that build community spirit.')), hall ? '<a href="balai-raya.html#activities">See activities</a>' : '<a href="news.html">Latest news</a>'),
+    hall ? whatCard(icons.hall, HALL, esc(hall.summary || `Our community hall, looked after by ${cfg.short || cfg.name}.`), '<a href="balai-raya.html#hire">Hire the hall</a>') : '',
+    whatCard(icons.shield, 'A voice for residents', esc(cfg.advocacySummary || 'We speak up for residents with the local council and authorities.'), '<a href="about.html#objectives">Our objectives</a>'),
+    whatCard(icons.leaf, 'Clean &amp; well-kept', 'We invest in the cleanliness, safety and maintenance of public areas and facilities across the Taman.', `<a href="news.html${news.some((n) => n.id === 'news-cleanup') ? '#news-cleanup' : ''}">Latest clean-ups</a>`),
+  ].filter(Boolean);
+  const heroStyle = has(cfg.heroImage) ? ` style="background-image:url('images/${cfg.heroImage}')"` : '';
+
+  pages['index.html'] = layout({
+    file: 'index.html',
+    title: 'Home',
+    desc: `${SITE} (${SHORT}): neighbours${PLACE ? ` in ${PLACE}` : ''} working together for a clean, vibrant and safe community${FOUNDED ? ` since ${FOUNDED}` : ''}.`,
+    hero: `    <section class="hero"${heroStyle}>
       <div class="container">
         <div class="hero-inner">
-          <span class="eyebrow">Cheras, Selangor · Since 2002</span>
-          <h1>Good neighbours. A safer, cleaner Taman Cuepacs.</h1>
-          <p class="lead">The Taman Cuepacs Residents Association brings residents together through sports, community service, social gatherings and a voice with the authorities.</p>
+          <span class="eyebrow">${[PLACE, FOUNDED ? `Since ${FOUNDED}` : ''].filter(Boolean).join(' · ')}</span>
+          <h1>${esc(cfg.headline || `Good neighbours. A safer, cleaner ${cfg.area || cfg.name}.`)}</h1>
+          <p class="lead">The ${SITE} brings residents together through sports, community service, social gatherings and a voice with the authorities.</p>
           <div class="btn-row">
             <a class="btn btn-primary" href="membership.html">Become a member</a>
-            <a class="btn btn-outline" href="balai-raya.html">Hire Balai Raya</a>
+            ${hall ? `<a class="btn btn-outline" href="balai-raya.html">Hire ${HALL}</a>` : '<a class="btn btn-outline" href="contact.html">Contact us</a>'}
           </div>
         </div>
       </div>
@@ -209,163 +256,117 @@ pages['index.html'] = layout({
     <section class="facts" aria-label="At a glance">
       <div class="container">
         <ul>
-          <li><strong>Since 2002</strong><span>Registered residents association</span></li>
-          <li><strong>Elected committee</strong><span>Chosen by members under our Constitution</span></li>
-          <li><strong>Open to all residents</strong><span>Every resident of Taman Cuepacs can join</span></li>
-          <li><strong>Balai Raya</strong><span>Community hall run and maintained by TCRA</span></li>
+          ${facts.map(([a, b]) => `<li><strong>${a}</strong><span>${b}</span></li>`).join('\n          ')}
         </ul>
       </div>
     </section>`,
-  body: `    <section class="section">
+    body: `    <section class="section">
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">What we do</span>
-          <h2>Looking after the people and places of Taman Cuepacs</h2>
-          <p>TCRA is run by resident volunteers. Here is how we serve the community.</p>
+          <h2>Looking after the people and places of ${AREA}</h2>
+          <p>${SHORT} is run by resident volunteers. Here is how we serve the community.</p>
         </div>
         <div class="grid grid-4">
-          <article class="card">
-            <div class="icon">${icons.users}</div>
-            <h3>Sports &amp; social life</h3>
-            <p>Yoga, Tae Kwon Do, dance and table tennis for young and old, plus social gatherings that build community spirit.</p>
-            <p class="card-link"><a href="balai-raya.html#activities">See activities</a></p>
-          </article>
-          <article class="card">
-            <div class="icon">${icons.hall}</div>
-            <h3>Balai Raya</h3>
-            <p>Our community centre, renovated through private sponsorship and managed by TCRA. Available for parties and small functions.</p>
-            <p class="card-link"><a href="balai-raya.html#hire">Hire the hall</a></p>
-          </article>
-          <article class="card">
-            <div class="icon">${icons.shield}</div>
-            <h3>A voice for residents</h3>
-            <p>We take part in consultations on road changes, the MPKj Draft Structure Plan and the Kajang MRT line on behalf of residents.</p>
-            <p class="card-link"><a href="about.html#objectives">Our objectives</a></p>
-          </article>
-          <article class="card">
-            <div class="icon">${icons.leaf}</div>
-            <h3>Clean &amp; well-kept</h3>
-            <p>We invest in the cleanliness, safety and maintenance of public areas and facilities across the Taman.</p>
-            <p class="card-link"><a href="news.html#news-cleanup">Latest clean-ups</a></p>
-          </article>
+          ${cards.join('\n          ')}
         </div>
       </div>
     </section>
 
     <section class="section section--alt">
-      <div class="container split">
-        <figure class="photo">
-          <img src="images/committee-2026.jpg" alt="${ALT.committee}" width="1280" height="476" loading="lazy">
-          <figcaption>Your TCRA committee for 2026–2028.</figcaption>
-        </figure>
+      <div class="container${has(cfg.committeePhoto) ? ' split' : ''}">
+        ${has(cfg.committeePhoto) ? `<figure class="photo">
+          ${img(cfg.committeePhoto, { lazy: true })}
+          <figcaption>Your ${SHORT} committee${term ? ` for${term}` : ''}.</figcaption>
+        </figure>` : ''}
         <div>
           <span class="eyebrow">Our community</span>
           <h2>Run by neighbours, for neighbours</h2>
-          <p>Our committee is elected by registered members in line with the TCRA Constitution. Membership is open to every resident, and the committee's success depends on your participation.</p>
+          <p>Our committee is elected by registered members in line with the ${SHORT} Constitution. Membership is open to every resident, and the committee's success depends on your participation.</p>
           <ul class="ticks">
-            <li>Elected representation of Taman Cuepacs residents</li>
+            <li>Elected representation of ${AREA} residents</li>
             <li>Better community health, safety and wellbeing</li>
-            <li>A preferred place to live in Cheras</li>
+            <li>A preferred place to live${TOWN ? ` in ${TOWN}` : ''}</li>
           </ul>
           <div class="btn-row">
             <a class="btn btn-ghost" href="committee.html">Meet the committee</a>
-            <a class="btn btn-ghost" href="about.html">About TCRA</a>
+            <a class="btn btn-ghost" href="about.html">About ${SHORT}</a>
           </div>
         </div>
       </div>
     </section>
-
+${homeNews.length ? `
     <section class="section">
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">News</span>
           <h2>Latest from the community</h2>
-          <p><strong>Note:</strong> these are sample stories to show the layout. ${ph('Replace with real announcements and dates')}</p>
+          ${sampleNote}
         </div>
         <div class="grid grid-3">
-          <article class="card news-card">
-            <img src="images/committee-2026.jpg" alt="${ALT.committee}" width="1280" height="476" loading="lazy">
+          ${homeNews.map((n) => `<article class="card news-card">
+            ${has(n.image) ? img(n.image, { lazy: true, style: n.crop ? CROP : '' }) : ''}
             <div class="news-body">
-              <div class="meta"><span class="tag">Announcement</span><span>${ph('date')}</span></div>
-              <h3>New committee for 2026–2028</h3>
-              <p>The TCRA committee for 2026–2028 has been announced. Meet our Chairman, officers and members.</p>
-              <p class="card-link"><a href="committee.html">Meet the committee</a></p>
+              ${newsMeta(n)}
+              <h3>${esc(n.title)}</h3>
+              <p>${esc(n.summary || n.text)}</p>
+              <p class="card-link">${n.homeLink ? `<a href="${n.link === 'committee.html' ? n.link : `news.html#${n.id}`}">${esc(n.homeLink)}</a>` : more(`news.html#${n.id}`, esc(n.about || n.title))}</p>
             </div>
-          </article>
-          <article class="card news-card">
-            <img src="images/cleaning-balai-raya-area.jpg" alt="${ALT.cleaning}" width="960" height="1280" loading="lazy" style="aspect-ratio:16/10;object-position:center 60%">
-            <div class="news-body">
-              <div class="meta"><span class="tag">Community</span><span>${ph('date')}</span></div>
-              <h3>Cleaning up around Balai Raya</h3>
-              <p>Overgrown ground and rubbish cleared from the roadside as part of keeping our public areas clean and safe.</p>
-              <p class="card-link">${more('news.html#news-cleanup', 'cleaning up around Balai Raya')}</p>
-            </div>
-          </article>
-          <article class="card news-card">
-            <img src="images/road-protest.jpg" alt="${ALT.protest}" width="1400" height="788" loading="lazy">
-            <div class="news-body">
-              <div class="meta"><span class="tag">Advocacy</span><span>${ph('date')}</span></div>
-              <h3>Residents speak up for safe walkways</h3>
-              <p>Residents gathered to ask for proper walkways so that children and senior citizens can walk safely.</p>
-              <p class="card-link">${more('news.html#news-walkways', 'residents speaking up for safe walkways')}</p>
-            </div>
-          </article>
+          </article>`).join('\n          ')}
         </div>
       </div>
     </section>
-
+` : ''}
     <section class="section section--green">
       <div class="container cta-band">
         <h2>Be part of your community</h2>
-        <p>When you become a member you stand with us in making Taman Cuepacs a better place for every resident, and you help choose the committee that serves you.</p>
+        <p>When you become a member you stand with us in making ${AREA} a better place for every resident, and you help choose the committee that serves you.</p>
         <div class="btn-row">
           <a class="btn btn-primary" href="membership.html">How to join</a>
           <a class="btn btn-outline" href="contact.html">Contact us</a>
         </div>
       </div>
     </section>`,
-});
+  });
 
-/* ----------------------------------------------------------------- ABOUT */
-pages['about.html'] = layout({
-  file: 'about.html',
-  title: 'About Us',
-  desc: 'About the Taman Cuepacs Residents Association: our background since 2002, vision, mission and objectives for the Taman Cuepacs community in Cheras.',
-  hero: pageHero('About Us', 'Our story, our vision and what we stand for.'),
-  body: `    <section class="section">
-      <div class="container split split--top">
+  /* ABOUT */
+  const about = cfg.about && cfg.about.length ? cfg.about : [`The ${cfg.name} brings together the residents of ${cfg.area || 'our neighbourhood'}.`];
+  const vm = (label, block) => (block && block.text ? `<div class="vm">
+            <span class="eyebrow">Our ${label}</span>
+            <h2>${esc(block.title || `Our ${label.toLowerCase()}`)}</h2>
+            <p>${esc(block.text)}</p>
+          </div>` : '');
+  const visionMission = [vm('Vision', cfg.vision), vm('Mission', cfg.mission)].filter(Boolean);
+  const objectives = cfg.objectives && cfg.objectives.length ? cfg.objectives : ['We promote unity, safety, health and environmental care through community activities.'];
+
+  pages['about.html'] = layout({
+    file: 'about.html',
+    title: 'About Us',
+    desc: `About the ${SITE}: our background${FOUNDED ? ` since ${FOUNDED}` : ''}, vision, mission and objectives for the ${AREA} community${TOWN ? ` in ${TOWN}` : ''}.`,
+    hero: pageHero('About Us', 'Our story, our vision and what we stand for.'),
+    body: `    <section class="section">
+      <div class="container${has(cfg.logo) ? ' split split--top' : ''}">
         <div>
           <span class="eyebrow">Background</span>
-          <h2>Serving Taman Cuepacs for over 24 years</h2>
-          <p>The Taman Cuepacs Residents Association (TCRA) was established in 2002 and has been actively operating for the last 24 years in Taman Cuepacs Phase 2.</p>
-          <p>The Association operates out of the <strong>Balai Raya, Taman Cuepacs</strong>, maintains the community centre and conducts many activities there, including yoga, Tae Kwon Do, dance, table tennis and business training for small entrepreneurs.</p>
-          <p>The Balai Raya was renovated and refurbished by TCRA through private sponsorship and is fully managed and maintained by TCRA. The centre can also be hired for private functions.</p>
-          <p class="form-note">ROS Registration No.: ${ROS}</p>
+          <h2>Serving ${AREA}${cfg.years ? ` for over ${esc(cfg.years)} years` : ''}</h2>
+          ${about.map((p) => `<p>${esc(p)}</p>`).join('\n          ')}
+          ${cfg.ros ? `<p class="form-note">ROS Registration No.: ${esc(cfg.ros)}</p>` : ''}
         </div>
-        <figure class="photo">
-          <img src="images/tcra-logo.png" alt="${ALT.logo}" width="828" height="163" style="padding:1.5rem;background:#fff">
-          <figcaption><span lang="ms">Persatuan Penduduk Taman Cuepacs, Cheras, Selangor</span></figcaption>
-        </figure>
+        ${has(cfg.logo) ? `<figure class="photo">
+          ${img(cfg.logo, { alt: esc(cfg.logoAlt || `${cfg.name} logo`), style: 'padding:1.5rem;background:#fff' })}
+          <figcaption${cfg.logoCaptionLang === 'ms' ? ' lang="ms"' : ''}>${esc(cfg.logoCaption || cfg.name)}</figcaption>
+        </figure>` : ''}
       </div>
     </section>
-
+${visionMission.length ? `
     <section class="section section--alt">
       <div class="container">
         <div class="grid grid-2">
-          <div class="vm">
-            <span class="eyebrow">Our Vision</span>
-            <h2>A preferred community in Cheras</h2>
-            <p>To improve the overall wellbeing of our members and the residents of Taman Cuepacs, who have set up residence and invested their resources in this community. We aim to protect, enhance and enrich this housing estate through good neighbourliness, advocacy, consultation and cooperation, making it a preferred community in Cheras.</p>
-          </div>
-          <div class="vm">
-            <span class="eyebrow">Our Mission</span>
-            <h2>Investing in our people</h2>
-            <p>To develop the community by investing in our youths and residents, including senior citizens, through sports, community service and social gatherings, and to provide an avenue for members to believe in, invest in and work together for a clean, vibrant and safe neighbourhood.</p>
-          </div>
+          ${visionMission.join('\n          ')}
         </div>
       </div>
     </section>
-
+` : ''}
     <section class="section" id="objectives">
       <div class="container">
         <div class="section-head">
@@ -376,101 +377,85 @@ pages['about.html'] = layout({
           <article class="card">
             <div class="icon">${icons.users}</div>
             <h3>Elected representation</h3>
-            <p>The committee is elected in accordance with the TCRA Constitution by registered members, who are residents of Taman Cuepacs. Membership is open to all residents.</p>
+            <p>The committee is elected in accordance with the ${SHORT} Constitution by registered members, who are residents of ${AREA}. Membership is open to all residents.</p>
             <p>The committee's success depends on your participation. We encourage everyone to be a member and an integral part of the community. By becoming a member and taking part in our mission, you become a leader and a vital member of this community.</p>
           </article>
           <article class="card">
             <div class="icon">${icons.shield}</div>
             <h3>Social good, safety &amp; community health</h3>
-            <p>We promote greater unity, good community health and social wellness through sporting activities, cultural events and communal health events. We seek opportunities for economic growth balanced with sustainable development, with community health, safety and environmental care as our motivation.</p>
-            <p>TCRA has taken part in, and made valuable contributions to, planned developments such as road closures and expansion, the Draft Structure Plan for MPKj and the Kajang MRT line. We continue to invest in greater cleanliness, safety and maintenance of public areas and facilities in Taman Cuepacs.</p>
+            ${objectives.map((p) => `<p>${esc(p)}</p>`).join('\n            ')}
           </article>
         </div>
         <div class="callout" style="margin-top:2rem">
-          <strong>Our Constitution:</strong> ${ph('upload the TCRA Constitution as a PDF and link it here')}
+          <strong>Our Constitution:</strong> ${ph(`upload the ${SHORT} Constitution as a PDF and link it here`)}
         </div>
       </div>
     </section>
 
     <section class="section section--green">
       <div class="container cta-band">
-        <h2>Join us in making Taman Cuepacs better</h2>
+        <h2>Join us in making ${AREA} better</h2>
         <div class="btn-row">
           <a class="btn btn-primary" href="membership.html">Become a member</a>
           <a class="btn btn-outline" href="committee.html">Meet the committee</a>
         </div>
       </div>
     </section>`,
-});
+  });
 
-/* ------------------------------------------------------------- COMMITTEE */
-const initials = (n) => n.replace(/^Dr\.\s*/, '').split(/\s+/).filter((x) => x.length).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
-const officers = [
-  ['Chairman', 'A. Ramakrishnan'],
-  ['Vice Chairman', 'M. Gunaseelan'],
-  ['Secretary', 'K. Ramadas'],
-  ['Assistant Secretary', 'M. Thirrummurthy'],
-  ['Treasurer', 'D. Tamil Selvan'],
-];
-const members = ['Dr. T. Sundarie', 'Dr. S. Surendran', 'G. Vickneshwaran', 'Mark David Joseph'];
-const person = (role, name, lead) => `<article class="card person${lead ? ' person--lead' : ''}">
-            <div class="avatar" aria-hidden="true">${initials(name)}</div>
-            <p class="role">${role}</p>
-            <h3>${name}</h3>
+  /* COMMITTEE */
+  const person = (role, name, lead) => `<article class="card person${lead ? ' person--lead' : ''}">
+            <div class="avatar" aria-hidden="true">${esc(initials(name))}</div>
+            <p class="role">${esc(role)}</p>
+            <h3>${esc(name)}</h3>
           </article>`;
+  const group = (eyebrow, heading, cardsHtml, cols, first) => (cardsHtml.length ? `        <div class="section-head"${first ? '' : ' style="margin-top:3.5rem"'}><span class="eyebrow">${eyebrow}</span><h2>${heading}</h2></div>
+        <div class="grid grid-${cols}">
+          ${cardsHtml.join('\n          ')}
+        </div>
+` : '');
 
-pages['committee.html'] = layout({
-  file: 'committee.html',
-  title: 'Committee 2026–2028',
-  desc: 'Meet the Taman Cuepacs Residents Association committee for 2026–2028: Chairman, Vice Chairman, Secretary, Treasurer and committee members.',
-  hero: pageHero('Committee 2026–2028', 'Resident volunteers, elected by members to serve Taman Cuepacs.', 'Committee'),
-  body: `    <section class="section">
+  pages['committee.html'] = layout({
+    file: 'committee.html',
+    title: `Committee${term}`,
+    desc: `Meet the ${SITE} committee${term ? ` for${term}` : ''}: Chairman, Vice Chairman, Secretary, Treasurer and committee members.`,
+    hero: pageHero(`Committee${term}`, `Resident volunteers, elected by members to serve ${AREA}.`, 'Committee'),
+    body: `    <section class="section">
       <div class="container">
-        <figure class="photo" style="margin-bottom:3rem">
-          <img src="images/committee-2026.jpg" alt="${ALT.committee}" width="1280" height="476">
-          <figcaption>The TCRA committee 2026–2028.</figcaption>
-        </figure>
+        ${has(cfg.committeePhoto) ? `<figure class="photo" style="margin-bottom:3rem">
+          ${img(cfg.committeePhoto)}
+          <figcaption>The ${SHORT} committee${term}.</figcaption>
+        </figure>` : ''}
 
-        <div class="section-head"><span class="eyebrow">Office bearers</span><h2>Chairman &amp; officers</h2></div>
-        <div class="grid grid-3">
-          ${officers.map(([r, n], i) => person(r, n, i === 0)).join('\n          ')}
-        </div>
-
-        <div class="section-head" style="margin-top:3.5rem"><span class="eyebrow">Committee members</span><h2>Members</h2></div>
-        <div class="grid grid-4">
-          ${members.map((n) => person('Committee Member', n)).join('\n          ')}
-        </div>
-
-        <div class="section-head" style="margin-top:3.5rem"><span class="eyebrow">Appointed</span><h2>Appointed member</h2></div>
-        <div class="grid grid-4">
-          ${person('Appointed Member', 'Dr. S. Sangeetha')}
-        </div>
-
+${group('Office bearers', 'Chairman &amp; officers', (cfg.officers || []).map(([r, n], i) => person(r, n, i === 0)), 3, true)}
+${group('Committee members', 'Members', (cfg.members || []).map((n) => person('Committee Member', n)), 4)}
+${group('Appointed', 'Appointed member', (cfg.appointed || []).map((n) => person('Appointed Member', n)), 4)}
         <div class="callout" style="margin-top:3rem">
-          <strong>Want to reach the committee?</strong> Visit the <a href="contact.html">contact page</a> or ask at the Balai Raya.
+          <strong>Want to reach the committee?</strong> Visit the <a href="contact.html">contact page</a>${hall ? ` or ask at the ${HALL}` : ''}.
         </div>
       </div>
     </section>`,
-});
+  });
 
-/* ----------------------------------------------------------- BALAI RAYA */
-pages['balai-raya.html'] = layout({
-  file: 'balai-raya.html',
-  title: 'Balai Raya',
-  desc: 'Balai Raya Taman Cuepacs, the TCRA community centre: yoga, Tae Kwon Do, dance, table tennis, and hall hire for parties and small functions.',
-  hero: pageHero('Balai Raya', 'The heart of our community: classes, gatherings and celebrations in Taman Cuepacs.'),
-  body: `    <section class="section">
+  /* HALL */
+  if (hall) {
+    pages['balai-raya.html'] = layout({
+      file: 'balai-raya.html',
+      title: HALL,
+      desc: `${HALL}, the ${SHORT} community centre: activities for residents, and hall hire for parties and small functions.`,
+      hero: pageHero(HALL, `The heart of our community: classes, gatherings and celebrations in ${AREA}.`),
+      body: `    <section class="section">
       <div class="container split">
         <div>
           <span class="eyebrow">Our community centre</span>
           <h2>A hall that belongs to the community</h2>
-          <p>The Balai Raya was renovated and refurbished by TCRA through private sponsorship, and is fully managed and maintained by the Association. It is where we run our activities, hold meetings and welcome residents.</p>
-          <p class="form-note"><strong>Address:</strong> Balai Raya Taman Cuepacs, Jalan Koop 5A, Taman Cuepacs, 43200 Cheras, Selangor.</p>
+          <p>${esc(hall.text || `The ${hall.name} is where we run our activities, hold meetings and welcome residents.`)}</p>
+          <p class="form-note"><strong>Address:</strong> ${ADDRESS.join(', ')}.</p>
         </div>
         <div class="photo" style="padding:0">
-          <div class="ph-photo" role="img" aria-label="Photo of Balai Raya to be added">
-            ${ph('Add a photo of the Balai Raya (outside and inside)')}
-          </div>
+          ${has(hall.photo) ? img(hall.photo, { alt: `The ${HALL}` }) : `<div class="ph-photo" role="img" aria-label="Photo of ${HALL} to be added">
+            ${ph(`Add a photo of the ${HALL} (outside and inside)`)}
+          </div>`}
         </div>
       </div>
     </section>
@@ -479,19 +464,15 @@ pages['balai-raya.html'] = layout({
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">Activities</span>
-          <h2>What happens at Balai Raya</h2>
+          <h2>What happens at ${HALL}</h2>
           <p>Everyone is welcome to join. Please contact the committee for current timetables and fees.</p>
         </div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Weekly activities table (scrolls sideways on small screens)">
           <table>
-            <caption class="sr-only">Weekly activities at Balai Raya</caption>
+            <caption class="sr-only">Weekly activities at ${HALL}</caption>
             <thead><tr><th scope="col">Activity</th><th scope="col">Day &amp; time</th><th scope="col">Who can join</th><th scope="col">Fee</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Yoga</th><td>${ph('day / time')}</td><td>${ph('age group')}</td><td>${ph('fee')}</td></tr>
-              <tr><th scope="row">Tae Kwon Do</th><td>${ph('day / time')}</td><td>${ph('age group')}</td><td>${ph('fee')}</td></tr>
-              <tr><th scope="row">Dance</th><td>${ph('day / time')}</td><td>${ph('age group')}</td><td>${ph('fee')}</td></tr>
-              <tr><th scope="row">Table tennis</th><td>${ph('day / time')}</td><td>${ph('age group')}</td><td>${ph('fee')}</td></tr>
-              <tr><th scope="row">Business training for small entrepreneurs</th><td>${ph('schedule')}</td><td>${ph('who')}</td><td>${ph('fee')}</td></tr>
+              ${(activities.length ? activities.map(esc) : [ph('activity')]).map((a) => `<tr><th scope="row">${a}</th><td>${ph('day / time')}</td><td>${ph('age group')}</td><td>${ph('fee')}</td></tr>`).join('\n              ')}
             </tbody>
           </table>
         </div>
@@ -502,15 +483,15 @@ pages['balai-raya.html'] = layout({
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">Hall hire</span>
-          <h2>Book the Balai Raya for your event</h2>
-          <p>The centre can be hired for private functions such as children's parties, birthdays, engagements and even small weddings.</p>
+          <h2>Book the ${HALL} for your event</h2>
+          <p>${esc(hall.hireText || 'The hall can be hired for private functions.')}</p>
         </div>
         <div class="grid grid-2">
           <div class="card">
             <h3>Hire rates</h3>
             <div class="table-wrap" style="box-shadow:none;border:1px solid var(--line)">
               <table style="min-width:0">
-                <caption class="sr-only">Balai Raya hire rates</caption>
+                <caption class="sr-only">${HALL} hire rates</caption>
                 <thead><tr><th scope="col">Booking</th><th scope="col">Rate</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">Residents / members</th><td>${ph('RM ___')}</td></tr>
@@ -533,27 +514,28 @@ pages['balai-raya.html'] = layout({
         </div>
       </div>
     </section>`,
-});
+    });
+  }
 
-/* ------------------------------------------------------------ MEMBERSHIP */
-pages['membership.html'] = layout({
-  file: 'membership.html',
-  title: 'Become a Member',
-  desc: 'Become a member of the Taman Cuepacs Residents Association. Membership is open to all residents of Taman Cuepacs, Cheras. Find out how to join.',
-  hero: pageHero('Join Us', 'Membership is open to all residents of Taman Cuepacs.', 'Join Us'),
-  body: `    <section class="section">
+  /* MEMBERSHIP */
+  pages['membership.html'] = layout({
+    file: 'membership.html',
+    title: 'Become a Member',
+    desc: `Become a member of the ${SITE}. Membership is open to all residents of ${AREA}${TOWN ? `, ${TOWN}` : ''}. Find out how to join.`,
+    hero: pageHero('Join Us', `Membership is open to all residents of ${AREA}.`, 'Join Us'),
+    body: `    <section class="section">
       <div class="container split split--top">
         <div>
           <span class="eyebrow">Why join</span>
           <h2>Stand with us for a better neighbourhood</h2>
           <p>Residents who choose to become members stand with us in our effort to make this neighbourhood a better place for every resident. Being a member and taking part in our mission makes you a leader and a vital member of this community.</p>
           <ul class="ticks">
-            <li>Take part in electing the committee that represents Taman Cuepacs</li>
+            <li>Take part in electing the committee that represents ${AREA}</li>
             <li>Support activities for youths, families and senior citizens</li>
             <li>Help us speak up on safety, roads, cleanliness and development</li>
             <li>Meet your neighbours and build community spirit</li>
           </ul>
-          <p class="form-note">${ph('Add any other member benefits, e.g. discounted Balai Raya hire, if applicable')}</p>
+          <p class="form-note">${ph(`Add any other member benefits${hall ? `, e.g. discounted ${HALL} hire, if applicable` : ''}`)}</p>
         </div>
         <div class="card">
           <h3>Membership details</h3>
@@ -561,17 +543,17 @@ pages['membership.html'] = layout({
             <table style="min-width:0">
               <caption class="sr-only">Membership details</caption>
               <tbody>
-                <tr><th scope="row">Who can join</th><td>All residents of Taman Cuepacs</td></tr>
-                <tr><th scope="row">Annual fee</th><td>${ph('RM ___ per year')}</td></tr>
+                <tr><th scope="row">Who can join</th><td>All residents of ${AREA}</td></tr>
+                <tr><th scope="row">Annual fee</th><td>${orPh(cfg.fee, 'RM ___ per year')}</td></tr>
                 <tr><th scope="row">Entrance fee</th><td>${ph('RM ___ / none')}</td></tr>
                 <tr><th scope="row">Membership year</th><td>${ph('January – December?')}</td></tr>
               </tbody>
             </table>
           </div>
-          <div class="btn-row">${MEMBERSHIP_FORM
-            ? `<a class="btn btn-primary" href="${MEMBERSHIP_FORM}" download>Download membership form (PDF)</a>`
-            : '<button class="btn btn-primary btn-disabled" type="button" aria-disabled="true" aria-describedby="form-pdf-note">Membership form (PDF) – not available yet</button>'}</div>
-          <p class="form-note" id="form-pdf-note" style="margin-top:.8rem">${MEMBERSHIP_FORM ? '' : ph('Upload the membership form PDF, then set MEMBERSHIP_FORM in tools/build.js')}</p>
+          <div class="btn-row">${form
+    ? `<a class="btn btn-primary" href="${form}" download>Download membership form (PDF)</a>`
+    : '<button class="btn btn-primary btn-disabled" type="button" aria-disabled="true" aria-describedby="form-pdf-note">Membership form (PDF) – not available yet</button>'}</div>
+          <p class="form-note" id="form-pdf-note" style="margin-top:.8rem">${form ? '' : ph('Upload the membership form PDF, then set membershipForm in site.json')}</p>
         </div>
       </div>
     </section>
@@ -580,7 +562,7 @@ pages['membership.html'] = layout({
       <div class="container">
         <div class="section-head"><span class="eyebrow">How to join</span><h2>Four simple steps</h2></div>
         <ol class="steps" style="max-width:46rem">
-          <li><strong>Get the form</strong>Download the membership form above, or collect one from the Balai Raya.</li>
+          <li><strong>Get the form</strong>Download the membership form above, or collect one from ${hall ? `the ${HALL}` : 'a committee member'}.</li>
           <li><strong>Fill it in</strong>Complete your household details clearly. ${ph('documents needed, e.g. IC copy / proof of address')}</li>
           <li><strong>Submit &amp; pay</strong>Hand it to a committee member with the fee. ${ph('where / how to pay')}</li>
           <li><strong>Welcome!</strong>The committee will confirm your membership. ${ph('how members are informed')}</li>
@@ -588,107 +570,72 @@ pages['membership.html'] = layout({
         <p style="margin-top:2rem">Questions? <a href="contact.html">Contact the committee</a>.</p>
       </div>
     </section>`,
-});
+  });
 
-/* ------------------------------------------------------------------ NEWS */
-pages['news.html'] = layout({
-  file: 'news.html',
-  title: 'News & Events',
-  desc: 'News, announcements and upcoming events from the Taman Cuepacs Residents Association (TCRA) in Cheras, Selangor.',
-  hero: pageHero('News &amp; Events', 'Announcements, community stories and what is coming up.'),
-  body: `    <section class="section">
+  /* NEWS */
+  const event = (day, mon, title, detail) => `<div class="event">
+              <div class="event-date"><strong>${day}</strong><span>${mon}</span></div>
+              <div><h3>${title}</h3><p>${detail}</p></div>
+            </div>`;
+  pages['news.html'] = layout({
+    file: 'news.html',
+    title: 'News &amp; Events',
+    desc: `News, announcements and upcoming events from the ${SITE} (${SHORT})${PLACE ? ` in ${PLACE}` : ''}.`,
+    hero: pageHero('News &amp; Events', 'Announcements, community stories and what is coming up.'),
+    body: `    <section class="section">
       <div class="container">
-        <div class="callout" style="margin-bottom:2.5rem"><strong>Sample content:</strong> the stories below show how news will look. ${ph('Replace with real posts and dates; add new items at the top')}</div>
+        ${cfg.sampleNews ? `<div class="callout" style="margin-bottom:2.5rem"><strong>Sample content:</strong> the stories below show how news will look. ${ph('Replace with real posts and dates; add new items at the top')}</div>` : ''}
 
         <div class="split split--top">
           <div>
             <div class="section-head"><span class="eyebrow">Latest news</span><h2>Announcements &amp; stories</h2></div>
 
-            <article class="card news-card" id="news-committee" style="margin-bottom:1.6rem">
-              <img src="images/committee-2026.jpg" alt="${ALT.committee}" width="1280" height="476">
+            ${news.length ? news.map((n, i) => `<article class="card news-card" id="${n.id}"${i < news.length - 1 ? ' style="margin-bottom:1.6rem"' : ''}>
+              ${has(n.image) ? img(n.image, { lazy: i > 0, style: n.crop ? CROP : '' }) : ''}
               <div class="news-body">
-                <div class="meta"><span class="tag">Announcement</span><span>${ph('date')}</span></div>
-                <h3>New committee for 2026–2028</h3>
-                <p>The Taman Cuepacs Residents Association committee for 2026–2028 has been announced, led by Chairman A. Ramakrishnan. The committee is elected by registered members in line with the TCRA Constitution.</p>
-                <p class="card-link"><a href="committee.html">See all committee members</a></p>
+                ${newsMeta(n)}
+                <h3>${esc(n.title)}</h3>
+                <p>${esc(n.text || n.summary)}${n.todo ? ` ${ph(esc(n.todo))}` : ''}</p>${n.pageLink && n.link === 'committee.html' ? `\n                <p class="card-link"><a href="committee.html">${esc(n.pageLink)}</a></p>` : ''}
               </div>
-            </article>
-
-            <article class="card news-card" id="news-tidy" style="margin-bottom:1.6rem">
-              <img src="images/community-gotong-royong.jpg" alt="${ALT.tidy}" width="1080" height="607" loading="lazy">
-              <div class="news-body">
-                <div class="meta"><span class="tag">Community</span><span>${ph('date')}</span></div>
-                <h3>Residents pitch in to tidy the neighbourhood</h3>
-                <p>Residents and volunteers worked together to clear and tidy a green area, part of TCRA's work to keep public spaces clean, safe and well maintained. ${ph('add event details')}</p>
-              </div>
-            </article>
-
-            <article class="card news-card" id="news-walkways" style="margin-bottom:1.6rem">
-              <img src="images/road-protest.jpg" alt="${ALT.protest}" width="1400" height="788" loading="lazy">
-              <div class="news-body">
-                <div class="meta"><span class="tag">Advocacy</span><span>${ph('date')}</span></div>
-                <h3>Residents speak up for safe walkways</h3>
-                <p>Residents of all ages gathered near the school to ask for proper walkways and safer roads for school children and senior citizens. TCRA speaks for residents on road and development matters. ${ph('add outcome / update')}</p>
-              </div>
-            </article>
-
-            <article class="card news-card" id="news-cleanup">
-              <img src="images/cleaning-balai-raya-area.jpg" alt="${ALT.cleaning}" width="960" height="1280" loading="lazy" style="aspect-ratio:16/10;object-position:center 60%">
-              <div class="news-body">
-                <div class="meta"><span class="tag">Community</span><span>${ph('date')}</span></div>
-                <h3>Cleaning up around Balai Raya</h3>
-                <p>Overgrown ground and rubbish were cleared from the roadside as part of the effort to keep our public areas clean. ${ph('add event details')}</p>
-              </div>
-            </article>
+            </article>`).join('\n\n            ') : '<p>No news yet. Please check back soon.</p>'}
           </div>
 
           <aside id="events" aria-label="Upcoming events">
             <div class="section-head"><span class="eyebrow">Upcoming</span><h2>Events</h2></div>
-            <div class="event">
-              <div class="event-date"><strong>${ph('dd')}</strong><span>${ph('mon')}</span></div>
-              <div><h3>Annual General Meeting</h3><p>${ph('time')} · Balai Raya</p></div>
-            </div>
-            <div class="event">
-              <div class="event-date"><strong>${ph('dd')}</strong><span>${ph('mon')}</span></div>
-              <div><h3>${ph('Community event')}</h3><p>${ph('time')} · ${ph('venue')}</p></div>
-            </div>
-            <div class="event">
-              <div class="event-date"><strong>${ph('dd')}</strong><span>${ph('mon')}</span></div>
-              <div><h3>${ph('Gotong-royong / clean-up')}</h3><p>${ph('time')} · ${ph('meeting point')}</p></div>
-            </div>
+            ${event(ph('dd'), ph('mon'), 'Annual General Meeting', `${ph('time')}${hall ? ` · ${HALL}` : ''}`)}
+            ${event(ph('dd'), ph('mon'), ph('Community event'), `${ph('time')} · ${ph('venue')}`)}
+            ${event(ph('dd'), ph('mon'), ph('Gotong-royong / clean-up'), `${ph('time')} · ${ph('meeting point')}`)}
             <p class="form-note">Want to be told about events? ${ph('add WhatsApp group / Facebook page link')}</p>
           </aside>
         </div>
       </div>
     </section>`,
-});
+  });
 
-/* --------------------------------------------------------------- GALLERY */
-pages['gallery.html'] = layout({
-  file: 'gallery.html',
-  title: 'Photo Gallery',
-  desc: 'Photos from the Taman Cuepacs Residents Association: community clean-ups, residents speaking up for safe walkways, and our committee.',
-  hero: pageHero('Gallery', 'Moments from our community. Select a photo to enlarge it.'),
-  body: `    <section class="section">
+  /* GALLERY */
+  pages['gallery.html'] = layout({
+    file: 'gallery.html',
+    title: 'Photo Gallery',
+    desc: `Photos from the ${SITE}: community activities, events and our committee.`,
+    hero: pageHero('Gallery', 'Moments from our community. Select a photo to enlarge it.'),
+    body: `    <section class="section">
       <div class="container">
         <div class="gallery">
-          <figure><a class="gallery-link" href="images/road-protest.jpg" aria-label="View larger photo: ${ALT.protest}"><img src="images/road-protest.jpg" alt="${ALT.protest}" width="1400" height="788"></a><figcaption>Residents speaking up for safe walkways for school children and senior citizens.</figcaption></figure>
-          <figure><a class="gallery-link" href="images/committee-2026.jpg" aria-label="View larger photo: ${ALT.committee}"><img src="images/committee-2026.jpg" alt="${ALT.committee}" width="1280" height="476"></a><figcaption>The TCRA committee 2026–2028.</figcaption></figure>
-          <figure><a class="gallery-link" href="images/community-gotong-royong.jpg" aria-label="View larger photo: ${ALT.tidy}"><img src="images/community-gotong-royong.jpg" alt="${ALT.tidy}" width="1080" height="607" loading="lazy"></a><figcaption>Residents working together to tidy the neighbourhood.</figcaption></figure>
-          <figure><a class="gallery-link" href="images/cleaning-balai-raya-area.jpg" aria-label="View larger photo: ${ALT.cleaning}"><img src="images/cleaning-balai-raya-area.jpg" alt="${ALT.cleaning}" width="960" height="1280" loading="lazy"></a><figcaption>Cleaning up the roadside near Balai Raya.</figcaption></figure>
+          ${photos.map((p, i) => `<figure><a class="gallery-link" href="images/${p.file}" aria-label="View larger photo: ${altOf(p.file)}">${img(p.file, { lazy: i > 1 })}</a><figcaption>${esc(p.caption || '')}</figcaption></figure>`).join('\n          ')}
         </div>
-        <p class="form-note" style="margin-top:1.5rem">${ph('Add more photos: Balai Raya, yoga / Tae Kwon Do / dance classes, community events')}</p>
+        <p class="form-note" style="margin-top:1.5rem">${photos.length ? ph('Add more photos of activities and community events') : ph('Add photos of activities and community events')}</p>
       </div>
     </section>`,
-});
+  });
 
-/* -------------------------------------------------------- USEFUL CONTACTS */
-pages['useful-contacts.html'] = layout({
-  file: 'useful-contacts.html',
-  title: 'Useful Contacts',
-  desc: 'Useful and emergency contact numbers for residents of Taman Cuepacs, Cheras: police, fire, ambulance, MPKj and utilities.',
-  hero: pageHero('Useful Contacts', 'Emergency numbers and local services for Taman Cuepacs residents.', 'Useful Contacts'),
-  body: `    <section class="section">
+  /* USEFUL CONTACTS */
+  const row = (service, contact, notes = '') => `<tr><th scope="row">${service}</th><td>${contact}</td><td>${notes}</td></tr>`;
+  pages['useful-contacts.html'] = layout({
+    file: 'useful-contacts.html',
+    title: 'Useful Contacts',
+    desc: `Useful and emergency contact numbers for residents of ${AREA}${TOWN ? `, ${TOWN}` : ''}: police, fire, ambulance, local council and utilities.`,
+    hero: pageHero('Useful Contacts', `Emergency numbers and local services for ${AREA} residents.`, 'Useful Contacts'),
+    body: `    <section class="section">
       <div class="container">
         <div class="callout" style="margin-bottom:2rem"><strong>In an emergency</strong> call <strong>999</strong> (police and ambulance) or <strong>994</strong> (fire and rescue / Bomba).</div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Useful contact numbers table (scrolls sideways on small screens)">
@@ -696,40 +643,43 @@ pages['useful-contacts.html'] = layout({
             <caption class="sr-only">Useful contact numbers</caption>
             <thead><tr><th scope="col">Service</th><th scope="col">Contact</th><th scope="col">Notes</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Police / Ambulance (national emergency)</th><td>999</td><td>24 hours</td></tr>
-              <tr><th scope="row">Fire &amp; Rescue (Bomba)</th><td>994</td><td>24 hours</td></tr>
-              <tr><th scope="row">Nearest police station</th><td>${ph('name &amp; number')}</td><td></td></tr>
-              <tr><th scope="row">Majlis Perbandaran Kajang (MPKj)</th><td>${ph('hotline')}</td><td>Rubbish, drains, roads, street lights</td></tr>
-              <tr><th scope="row">Tenaga Nasional (electricity faults)</th><td>${ph('number')}</td><td></td></tr>
-              <tr><th scope="row">Air Selangor (water)</th><td>${ph('number')}</td><td></td></tr>
-              <tr><th scope="row">Nearest clinic / hospital</th><td>${ph('name &amp; number')}</td><td></td></tr>
-              <tr><th scope="row">Local councillor / ADUN / MP office</th><td>${ph('name &amp; number')}</td><td></td></tr>
-              <tr><th scope="row">TCRA committee</th><td>${ph('number')}</td><td>See <a href="contact.html">Contact</a></td></tr>
+              ${[
+    row('Police / Ambulance (national emergency)', '999', '24 hours'),
+    row('Fire &amp; Rescue (Bomba)', '994', '24 hours'),
+    row('Nearest police station', ph('name &amp; number')),
+    row(esc(cfg.council || 'Local council'), ph('hotline'), 'Rubbish, drains, roads, street lights'),
+    row('Tenaga Nasional (electricity faults)', ph('number')),
+    row(esc(cfg.water || 'Water supplier'), ph('name &amp; number')),
+    row('Nearest clinic / hospital', ph('name &amp; number')),
+    row('Local councillor / ADUN / MP office', ph('name &amp; number')),
+    row(`${SHORT} committee`, orPh(cfg.phone, 'number'), 'See <a href="contact.html">Contact</a>'),
+  ].join('\n              ')}
             </tbody>
           </table>
         </div>
         <p class="form-note" style="margin-top:1rem">${ph('Please verify and fill in each number before launch')}</p>
       </div>
     </section>`,
-});
+  });
 
-/* --------------------------------------------------------------- CONTACT */
-const mapQ = encodeURIComponent('Balai Raya Taman Cuepacs, Jalan Koop 5A, 43200 Cheras, Selangor');
-pages['contact.html'] = layout({
-  file: 'contact.html',
-  title: 'Contact Us',
-  desc: 'Contact the Taman Cuepacs Residents Association: address at Balai Raya Taman Cuepacs, Jalan Koop 5A, 43200 Cheras, Selangor.',
-  hero: pageHero('Contact Us', 'Questions, ideas or something to report? We would love to hear from you.', 'Contact'),
-  body: `    <section class="section">
+  /* CONTACT */
+  const mapQ = encodeURIComponent((cfg.address || []).join(', '));
+  const contact = (icon, label, value) => `<li><span class="icon">${icon}</span><div><strong>${label}</strong>${value}</div></li>`;
+  pages['contact.html'] = layout({
+    file: 'contact.html',
+    title: 'Contact Us',
+    desc: `Contact the ${SITE}: address at ${ADDRESS.join(', ')}.`,
+    hero: pageHero('Contact Us', 'Questions, ideas or something to report? We would love to hear from you.', 'Contact'),
+    body: `    <section class="section">
       <div class="container split split--top">
         <div>
           <span class="eyebrow">Get in touch</span>
           <h2>Visit or contact the committee</h2>
           <ul class="contact-list">
-            <li><span class="icon">${icons.pin}</span><div><strong>Address</strong>${ADDRESS_LINES.join('<br>')}</div></li>
-            <li><span class="icon">${icons.phone}</span><div><strong>Phone / WhatsApp</strong>${ph('phone number')}</div></li>
-            <li><span class="icon">${icons.mail}</span><div><strong>Email</strong>${ph('email address')}</div></li>
-            <li><span class="icon">${icons.clock}</span><div><strong>Office / hall hours</strong>${ph('days and hours')}</div></li>
+            ${contact(icons.pin, 'Address', ADDRESS.join('<br>'))}
+            ${contact(icons.phone, 'Phone / WhatsApp', orPh(cfg.phone, 'phone number'))}
+            ${contact(icons.mail, 'Email', orPh(cfg.email, 'email address'))}
+            ${contact(icons.clock, 'Office / hall hours', orPh(cfg.hours, 'days and hours'))}
           </ul>
           <p style="margin-top:1.5rem"><a href="useful-contacts.html">Emergency &amp; useful numbers →</a></p>
         </div>
@@ -746,7 +696,7 @@ pages['contact.html'] = layout({
               <select id="topic" name="topic">
                 <option>General enquiry</option>
                 <option>Membership</option>
-                <option>Balai Raya booking</option>
+                ${hall ? `<option>${HALL} booking</option>` : ''}
                 <option>Report a problem in the Taman</option>
                 <option>Other</option>
               </select>
@@ -763,17 +713,38 @@ pages['contact.html'] = layout({
 
     <section class="section section--alt">
       <div class="container">
-        <div class="section-head"><span class="eyebrow">Find us</span><h2>Balai Raya, Taman Cuepacs</h2></div>
-        <iframe class="map" title="Map showing Balai Raya Taman Cuepacs" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+        <div class="section-head"><span class="eyebrow">Find us</span><h2>${hall ? `${HALL}, ${AREA}` : AREA}</h2></div>
+        <iframe class="map" title="Map showing ${hall ? `${HALL} ${AREA}` : AREA}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
           src="https://maps.google.com/maps?q=${mapQ}&amp;output=embed"></iframe>
-        <p style="margin-top:1rem"><a href="https://www.google.com/maps/search/?api=1&amp;query=${mapQ}" target="_blank" rel="noopener">Open in Google Maps (new tab)</a> ${ph('check the pin lands on the Balai Raya')}</p>
+        <p style="margin-top:1rem"><a href="https://www.google.com/maps/search/?api=1&amp;query=${mapQ}" target="_blank" rel="noopener">Open in Google Maps (new tab)</a> ${ph('check the pin is in the right place')}</p>
       </div>
     </section>`,
-});
+  });
 
-/* ----------------------------------------------------------------- WRITE */
-fs.mkdirSync(OUT, { recursive: true });
-for (const [file, html] of Object.entries(pages)) {
-  fs.writeFileSync(path.join(OUT, file), html, 'utf8');
-  console.log('wrote', file);
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const [file, html] of Object.entries(pages)) fs.writeFileSync(path.join(outDir, file), html, 'utf8');
+  for (const dir of ['css', 'js']) fs.cpSync(path.join(TEMPLATE, dir), path.join(outDir, dir), { recursive: true });
+  if (fs.existsSync(srcImages)) fs.cpSync(srcImages, path.join(outDir, 'images'), { recursive: true });
+  return Object.keys(pages).length;
 }
+
+/* Build every site. A broken one is reported and skipped, so it cannot block the others. */
+fs.rmSync(DIST, { recursive: true, force: true });
+fs.mkdirSync(DIST, { recursive: true });
+let failed = 0;
+let primarySeen = false;
+for (const slug of fs.readdirSync(SITES).sort()) {
+  try {
+    if (!SLUG.test(slug)) throw new Error('folder name must be lower-case letters, numbers and hyphens');
+    const cfg = JSON.parse(fs.readFileSync(path.join(SITES, slug, 'site.json'), 'utf8'));
+    if (!cfg.name) throw new Error('"name" is missing');
+    const primary = cfg.primary === true && !primarySeen;
+    if (primary) primarySeen = true;
+    const count = buildSite(slug, cfg, primary ? DIST : path.join(DIST, slug));
+    console.log(`built ${slug}: ${count} pages${primary ? ' (at the root)' : ''}`);
+  } catch (err) {
+    failed++;
+    console.error(`FAILED ${slug}: ${err.message}`);
+  }
+}
+if (failed) process.exitCode = 1;

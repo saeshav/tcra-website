@@ -1,0 +1,292 @@
+/**
+ * Residents association websites: Google Form -> GitHub -> GitHub Pages.
+ *
+ * Paste this into Extensions > Apps Script of a new Google Sheet (see README).
+ * Script properties needed:
+ *   GITHUB_REPO   e.g. yourname/tcra-website
+ *   GITHUB_TOKEN  fine-grained token for that one repository, "Contents: read and write"
+ *
+ * Nothing is published until you select a response row and choose
+ * Websites > Publish selected row.
+ */
+
+// Question titles. The sheet columns are matched by these exact words.
+var Q = {
+  name: 'Association name',
+  short: 'Short name (e.g. TCRA)',
+  area: 'Neighbourhood (e.g. Taman Cuepacs)',
+  town: 'Town',
+  state: 'State',
+  postcode: 'Postcode',
+  founded: 'Year established',
+  ros: 'ROS registration number',
+  address: 'Address (one line per row)',
+  phone: 'Public phone number',
+  email: 'Public email address',
+  about: 'About your association',
+  vision: 'Vision',
+  mission: 'Mission',
+  activities: 'Activities (one per line)',
+  hall: 'Community hall name (leave empty if none)',
+  committee: 'Committee (one per line, e.g. Chairman: Ali bin Abu)',
+  news: 'News (one per line: Title | What happened)',
+  consent: 'Permission to publish',
+  logo: 'Logo',
+  committeePhoto: 'Committee photo',
+  photos: 'Gallery photos'
+};
+var REQUIRED = ['name', 'area', 'town', 'state', 'address', 'committee'];
+var LONG = ['address', 'about', 'vision', 'mission', 'activities', 'committee', 'news'];
+var STATUS = 'Publish status';
+var SLUG_COL = 'Web address (optional)';
+var MAX_PHOTOS = 8;
+var MAX_BYTES = 5 * 1024 * 1024;
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Websites')
+    .addItem('Create the form (first time only)', 'createForm')
+    .addItem('Publish selected row', 'publishSelected')
+    .addToUi();
+}
+
+function createForm() {
+  var form = FormApp.create('Residents association website');
+  form.setDescription('Everything you enter here (except this form\'s own sign-in details) will appear on a public website. Do not include IC numbers, house numbers of individuals or other private information.');
+  ['name', 'short', 'area', 'town', 'state', 'postcode', 'founded', 'ros', 'address', 'phone', 'email', 'about', 'vision', 'mission', 'activities', 'hall', 'committee', 'news'].forEach(function (key) {
+    var item = LONG.indexOf(key) >= 0 ? form.addParagraphTextItem() : form.addTextItem();
+    item.setTitle(Q[key]).setRequired(REQUIRED.indexOf(key) >= 0);
+  });
+  var consent = form.addCheckboxItem();
+  consent.setTitle(Q.consent)
+    .setChoices([consent.createChoice('The committee members and people in the photos agree to these details and photos being published online')])
+    .setRequired(true);
+  form.setDestination(FormApp.DestinationType.SPREADSHEET, SpreadsheetApp.getActive().getId());
+  SpreadsheetApp.getUi().alert('Form created.\n\nNow open it and add three "File upload" questions by hand, titled exactly:\n  ' +
+    Q.logo + '\n  ' + Q.committeePhoto + '\n  ' + Q.photos + '\n\n' + form.getEditUrl());
+}
+
+/* ---------- Turning a row into a site ---------- */
+
+function lines(text) {
+  return String(text || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+function slugify(text) {
+  return String(text || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').slice(0, 48).replace(/^-+|-+$/g, '');
+}
+
+function buildConfig(row) {
+  var get = function (key) { return String(row[Q[key]] || '').trim(); };
+  REQUIRED.forEach(function (key) {
+    if (!get(key)) throw new Error('"' + Q[key] + '" is empty');
+  });
+  if (!get('consent')) throw new Error('Permission to publish was not given');
+
+  var officers = [], members = [];
+  lines(get('committee')).forEach(function (line) {
+    var at = line.indexOf(':');
+    if (at < 0) { members.push(line); return; }
+    var role = line.slice(0, at).trim(), name = line.slice(at + 1).trim();
+    if (!name) return;
+    if (/^(committee )?member$/i.test(role)) members.push(name); else officers.push([role, name]);
+  });
+
+  var cfg = {
+    source: 'form',
+    draft: true,
+    name: get('name'),
+    short: get('short') || get('name'),
+    brand: [get('area'), 'Residents Association'],
+    area: get('area'),
+    town: get('town'),
+    state: get('state'),
+    postcode: get('postcode'),
+    founded: get('founded'),
+    ros: get('ros'),
+    address: lines(get('address')),
+    phone: get('phone'),
+    email: get('email'),
+    about: lines(get('about')),
+    activities: lines(get('activities')),
+    officers: officers,
+    members: members,
+    news: lines(get('news')).map(function (line, i) {
+      var parts = line.split('|');
+      return { id: 'news-' + (i + 1), tag: 'News', title: parts[0].trim(), text: parts.slice(1).join('|').trim() || parts[0].trim() };
+    }),
+    photos: []
+  };
+  if (get('vision')) cfg.vision = { text: get('vision') };
+  if (get('mission')) cfg.mission = { text: get('mission') };
+  if (get('hall')) cfg.hall = { name: get('hall') };
+  return cfg;
+}
+
+/* ---------- Photos ---------- */
+
+// Removes hidden camera data (including GPS location) before a photo goes online.
+// The rotation flag is kept, so portrait photos do not turn sideways.
+function cleanImage(bytes) {
+  var b = bytes.map(function (x) { return x & 0xff; });
+  var signed = function (list) { return list.map(function (x) { return x > 127 ? x - 256 : x; }); };
+  var u16 = function (i) { return (b[i] << 8) | b[i + 1]; };
+  var u32 = function (i) { return ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0; };
+  var out, i;
+
+  if (b[0] === 0x89 && b[1] === 0x50) { // PNG
+    out = b.slice(0, 8);
+    for (i = 8; i + 12 <= b.length;) {
+      var len = u32(i);
+      var type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (['eXIf', 'tEXt', 'zTXt', 'iTXt'].indexOf(type) < 0) out = out.concat(b.slice(i, i + 12 + len));
+      i += 12 + len;
+    }
+    return { ext: 'png', bytes: signed(out) };
+  }
+  if (b[0] !== 0xff || b[1] !== 0xd8) throw new Error('Photos must be JPG or PNG');
+
+  var orientation = 1, kept = [];
+  for (i = 2; i + 4 <= b.length && b[i] === 0xff && b[i + 1] !== 0xda;) {
+    var marker = b[i + 1], size = u16(i + 2);
+    if (marker === 0xe1 && b[i + 4] === 0x45 && b[i + 5] === 0x78) { // "Ex"if
+      var tiff = i + 10, little = b[tiff] === 0x49;
+      var r16 = function (p) { return little ? b[p] | (b[p + 1] << 8) : u16(p); };
+      var r32 = function (p) { return little ? (r16(p) | (r16(p + 2) << 16)) >>> 0 : u32(p); };
+      var ifd = tiff + r32(tiff + 4);
+      for (var e = 0, n = r16(ifd); e < n; e++) {
+        var at = ifd + 2 + e * 12;
+        if (r16(at) === 0x0112) orientation = r16(at + 8);
+      }
+    }
+    // Drop APP1 (EXIF/XMP), APP13 (IPTC) and comments; keep everything else.
+    if (marker !== 0xe1 && marker !== 0xed && marker !== 0xfe) kept = kept.concat(b.slice(i, i + 2 + size));
+    i += 2 + size;
+  }
+  out = [0xff, 0xd8];
+  if (orientation > 1 && orientation <= 8) {
+    out = out.concat([0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1,
+      0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
+  }
+  return { ext: 'jpg', bytes: signed(out.concat(kept, b.slice(i))) };
+}
+
+function readUploads(cell, limit) {
+  var ids = String(cell || '').split(',').map(function (s) {
+    var m = s.match(/[-\w]{25,}/);
+    return m && m[0];
+  }).filter(Boolean).slice(0, limit);
+  return ids.map(function (id) {
+    var file = DriveApp.getFileById(id);
+    if (file.getSize() > MAX_BYTES) throw new Error(file.getName() + ' is larger than 5 MB');
+    return cleanImage(file.getBlob().getBytes());
+  });
+}
+
+/* ---------- GitHub ---------- */
+
+function github(method, path, body) {
+  var props = PropertiesService.getScriptProperties();
+  var repo = props.getProperty('GITHUB_REPO'), token = props.getProperty('GITHUB_TOKEN');
+  if (!repo || !token) throw new Error('Set GITHUB_REPO and GITHUB_TOKEN in Project Settings > Script properties');
+  var res = UrlFetchApp.fetch('https://api.github.com/repos/' + repo + path, {
+    method: method,
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
+    contentType: 'application/json',
+    payload: body ? JSON.stringify(body) : undefined,
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  if (code === 404 && method === 'get') return null;
+  if (code >= 300) throw new Error('GitHub said ' + code + ': ' + res.getContentText().slice(0, 200));
+  return JSON.parse(res.getContentText());
+}
+
+// One commit containing the site's data and photos. Old photos that are no longer used are removed.
+function commitSite(slug, cfg, images) {
+  var head = github('get', '/git/ref/heads/main').object.sha;
+  var baseTree = github('get', '/git/commits/' + head).tree.sha;
+  var folder = 'sites/' + slug + '/';
+
+  var existing = github('get', '/contents/' + folder + 'site.json?ref=main');
+  if (existing) {
+    var old = JSON.parse(Utilities.newBlob(Utilities.base64Decode(existing.content.replace(/\s/g, ''))).getDataAsString());
+    if (old.source !== 'form' || old.name !== cfg.name) {
+      throw new Error('The web address "' + slug + '" already belongs to another site. Type a different one in "' + SLUG_COL + '".');
+    }
+  }
+
+  var tree = [{ path: folder + 'site.json', mode: '100644', type: 'blob', content: JSON.stringify(cfg, null, 2) + '\n' }];
+  var keep = {};
+  images.forEach(function (img) {
+    keep[img.name] = true;
+    var blob = github('post', '/git/blobs', { content: Utilities.base64Encode(img.bytes), encoding: 'base64' });
+    tree.push({ path: folder + 'images/' + img.name, mode: '100644', type: 'blob', sha: blob.sha });
+  });
+  (github('get', '/contents/' + folder + 'images?ref=main') || []).forEach(function (f) {
+    if (!keep[f.name]) tree.push({ path: folder + 'images/' + f.name, mode: '100644', type: 'blob', sha: null });
+  });
+
+  var newTree = github('post', '/git/trees', { base_tree: baseTree, tree: tree });
+  var commit = github('post', '/git/commits', { message: 'Publish website: ' + slug, tree: newTree.sha, parents: [head] });
+  github('patch', '/git/refs/heads/main', { sha: commit.sha });
+}
+
+/* ---------- Menu action ---------- */
+
+function column(sheet, headers, title) {
+  var i = headers.indexOf(title);
+  if (i < 0) {
+    i = headers.length;
+    headers.push(title);
+    sheet.getRange(1, i + 1).setValue(title);
+  }
+  return i + 1;
+}
+
+function publishSelected() {
+  var ui = SpreadsheetApp.getUi();
+  var sheet = SpreadsheetApp.getActiveSheet();
+  var r = sheet.getActiveRange().getRow();
+  if (r < 2) { ui.alert('Click a response row first.'); return; }
+
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+  var slugCol = column(sheet, headers, SLUG_COL);
+  var statusCol = column(sheet, headers, STATUS);
+  var values = sheet.getRange(r, 1, 1, headers.length).getDisplayValues()[0];
+  var row = {};
+  headers.forEach(function (h, i) { row[h] = values[i]; });
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cfg = buildConfig(row);
+    var slug = slugify(row[SLUG_COL] || cfg.area);
+    if (!slug) throw new Error('Type a web address in "' + SLUG_COL + '" using letters and numbers');
+
+    var ok = ui.alert('Publish to the public internet?', cfg.name + '\nWeb address ending: /' + slug + '/\n\nHave you checked the text and photos?', ui.ButtonSet.YES_NO);
+    if (ok !== ui.Button.YES) return;
+
+    var images = [];
+    var add = function (name, img) { var file = name + '.' + img.ext; images.push({ name: file, bytes: img.bytes }); return file; };
+    readUploads(row[Q.logo], 1).forEach(function (img) { cfg.logo = add('logo', img); });
+    readUploads(row[Q.committeePhoto], 1).forEach(function (img) {
+      cfg.committeePhoto = add('committee', img);
+      cfg.photos.push({ file: cfg.committeePhoto, caption: 'Our committee' });
+    });
+    readUploads(row[Q.photos], MAX_PHOTOS).forEach(function (img, i) {
+      var file = add('photo-' + (i + 1), img);
+      cfg.photos.push({ file: file, caption: '' });
+      if (i === 0) cfg.heroImage = file;
+    });
+
+    commitSite(slug, cfg, images);
+    sheet.getRange(r, slugCol).setValue(slug);
+    sheet.getRange(r, statusCol).setValue('Published ' + new Date().toLocaleString());
+    ui.alert('Sent. The site will be live in a few minutes at the Pages address followed by /' + slug + '/');
+  } catch (err) {
+    sheet.getRange(r, statusCol).setValue('Failed: ' + err.message);
+    ui.alert('Not published: ' + err.message);
+  } finally {
+    lock.releaseLock();
+  }
+}

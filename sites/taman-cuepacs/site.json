@@ -1,0 +1,104 @@
+{
+  "primary": true,
+  "draft": true,
+  "siteUrl": "",
+  "ogImage": "",
+  "membershipForm": "",
+  "name": "Taman Cuepacs Residents Association",
+  "short": "TCRA",
+  "brand": ["Taman Cuepacs", "Residents Association"],
+  "area": "Taman Cuepacs",
+  "town": "Cheras",
+  "state": "Selangor",
+  "postcode": "43200",
+  "founded": "2002",
+  "years": "24",
+  "phase": "Phase 2",
+  "ros": "PPM-003-10-20052002",
+  "address": ["Balai Raya Taman Cuepacs", "Jalan Koop 5A, Taman Cuepacs", "43200 Cheras, Selangor"],
+  "logoCaptionLang": "ms",
+  "water": "Air Selangor (water)",
+  "council": "Majlis Perbandaran Kajang (MPKj)",
+  "phone": "",
+  "email": "",
+  "logo": "tcra-logo.png",
+  "logoAlt": "Persatuan Penduduk Taman Cuepacs, Cheras, Selangor logo",
+  "logoCaption": "Persatuan Penduduk Taman Cuepacs, Cheras, Selangor",
+  "emblem": "tcra-emblem.png",
+  "heroImage": "community-gotong-royong.jpg",
+  "headline": "Good neighbours. A safer, cleaner Taman Cuepacs.",
+  "about": [
+    "The Taman Cuepacs Residents Association (TCRA) was established in 2002 and has been actively operating for the last 24 years in Taman Cuepacs Phase 2.",
+    "The Association operates out of the Balai Raya, Taman Cuepacs, maintains the community centre and conducts many activities there, including yoga, Tae Kwon Do, dance, table tennis and business training for small entrepreneurs.",
+    "The Balai Raya was renovated and refurbished by TCRA through private sponsorship and is fully managed and maintained by TCRA. The centre can also be hired for private functions."
+  ],
+  "vision": {
+    "title": "A preferred community in Cheras",
+    "text": "To improve the overall wellbeing of our members and the residents of Taman Cuepacs, who have set up residence and invested their resources in this community. We aim to protect, enhance and enrich this housing estate through good neighbourliness, advocacy, consultation and cooperation, making it a preferred community in Cheras."
+  },
+  "mission": {
+    "title": "Investing in our people",
+    "text": "To develop the community by investing in our youths and residents, including senior citizens, through sports, community service and social gatherings, and to provide an avenue for members to believe in, invest in and work together for a clean, vibrant and safe neighbourhood."
+  },
+  "socialSummary": "Yoga, Tae Kwon Do, dance and table tennis for young and old, plus social gatherings that build community spirit.",
+  "advocacySummary": "We take part in consultations on road changes, the MPKj Draft Structure Plan and the Kajang MRT line on behalf of residents.",
+  "objectives": [
+    "We promote greater unity, good community health and social wellness through sporting activities, cultural events and communal health events. We seek opportunities for economic growth balanced with sustainable development, with community health, safety and environmental care as our motivation.",
+    "TCRA has taken part in, and made valuable contributions to, planned developments such as road closures and expansion, the Draft Structure Plan for MPKj and the Kajang MRT line. We continue to invest in greater cleanliness, safety and maintenance of public areas and facilities in Taman Cuepacs."
+  ],
+  "activities": ["Yoga", "Tae Kwon Do", "Dance", "Table tennis", "Business training for small entrepreneurs"],
+  "hall": {
+    "name": "Balai Raya",
+    "summary": "Our community centre, renovated through private sponsorship and managed by TCRA. Available for parties and small functions.",
+    "text": "The Balai Raya was renovated and refurbished by TCRA through private sponsorship, and is fully managed and maintained by the Association. It is where we run our activities, hold meetings and welcome residents.",
+    "hireText": "The centre can be hired for private functions such as children's parties, birthdays, engagements and even small weddings.",
+    "photo": ""
+  },
+  "term": "2026–2028",
+  "officers": [
+    ["Chairman", "A. Ramakrishnan"],
+    ["Vice Chairman", "M. Gunaseelan"],
+    ["Secretary", "K. Ramadas"],
+    ["Assistant Secretary", "M. Thirrummurthy"],
+    ["Treasurer", "D. Tamil Selvan"]
+  ],
+  "members": ["Dr. T. Sundarie", "Dr. S. Surendran", "G. Vickneshwaran", "Mark David Joseph"],
+  "appointed": ["Dr. S. Sangeetha"],
+  "committeePhoto": "committee-2026.jpg",
+  "sampleNews": true,
+  "news": [
+    {
+      "id": "news-committee", "tag": "Announcement", "date": "", "image": "committee-2026.jpg",
+      "title": "New committee for 2026–2028",
+      "summary": "The TCRA committee for 2026–2028 has been announced. Meet our Chairman, officers and members.",
+      "text": "The Taman Cuepacs Residents Association committee for 2026–2028 has been announced, led by Chairman A. Ramakrishnan. The committee is elected by registered members in line with the TCRA Constitution.",
+      "link": "committee.html", "homeLink": "Meet the committee", "pageLink": "See all committee members"
+    },
+    {
+      "id": "news-tidy", "tag": "Community", "date": "", "image": "community-gotong-royong.jpg", "home": false,
+      "title": "Residents pitch in to tidy the neighbourhood",
+      "text": "Residents and volunteers worked together to clear and tidy a green area, part of TCRA's work to keep public spaces clean, safe and well maintained.",
+      "todo": "add event details"
+    },
+    {
+      "id": "news-walkways", "tag": "Advocacy", "date": "", "image": "road-protest.jpg", "homeOrder": 3,
+      "title": "Residents speak up for safe walkways",
+      "summary": "Residents gathered to ask for proper walkways so that children and senior citizens can walk safely.",
+      "text": "Residents of all ages gathered near the school to ask for proper walkways and safer roads for school children and senior citizens. TCRA speaks for residents on road and development matters.",
+      "todo": "add outcome / update", "about": "residents speaking up for safe walkways"
+    },
+    {
+      "id": "news-cleanup", "tag": "Community", "date": "", "image": "cleaning-balai-raya-area.jpg", "homeOrder": 2, "crop": true,
+      "title": "Cleaning up around Balai Raya",
+      "summary": "Overgrown ground and rubbish cleared from the roadside as part of keeping our public areas clean and safe.",
+      "text": "Overgrown ground and rubbish were cleared from the roadside as part of the effort to keep our public areas clean.",
+      "todo": "add event details", "about": "cleaning up around Balai Raya"
+    }
+  ],
+  "photos": [
+    { "file": "road-protest.jpg", "caption": "Residents speaking up for safe walkways for school children and senior citizens.", "alt": "Residents of all ages holding handwritten placards, including \"Provide walkway for our children\" and \"We senior citizens need proper walkways\"" },
+    { "file": "committee-2026.jpg", "caption": "The TCRA committee 2026–2028.", "alt": "Members of the TCRA committee standing side by side in front of a whiteboard" },
+    { "file": "community-gotong-royong.jpg", "caption": "Residents working together to tidy the neighbourhood.", "alt": "Residents tidying a grass verge beside a road" },
+    { "file": "cleaning-balai-raya-area.jpg", "caption": "Cleaning up the roadside near Balai Raya.", "alt": "A man using a hoe to clear a litter-strewn patch of roadside in front of terrace houses" }
+  ]
+}

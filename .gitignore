@@ -1,7 +1,10 @@
-# Publish only the website, its generator and the README.
-# Original committee files (logo .doc, .docx, photos) stay local.
+# Publish only the website sources. Original committee files (logo .doc, .docx, photos) stay local.
 /*
-!/site/
+!/sites/
+!/template/
 !/tools/
+!/apps-script/
+!/.github/
 !/README.md
 !/.gitignore
+/dist/
