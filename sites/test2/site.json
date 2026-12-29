@@ -1,0 +1,75 @@
+{
+  "source": "form",
+  "draft": true,
+  "name": "TEST2",
+  "short": "TEST2",
+  "brand": [
+    "TEST2",
+    "Residents Association"
+  ],
+  "area": "TEST2",
+  "town": "TEST2",
+  "state": "TEST2",
+  "postcode": "TEST2",
+  "founded": "TEST2",
+  "ros": "TEST2",
+  "address": [
+    "TEST2",
+    "TEST2TEST2TEST2",
+    "TEST2"
+  ],
+  "phone": "TEST2",
+  "email": "TEST2",
+  "about": [
+    "TEST2TEST2TEST2"
+  ],
+  "activities": [
+    "TEST2",
+    "TEST2",
+    "TEST2",
+    "TEST2"
+  ],
+  "officers": [],
+  "members": [
+    "TEST2",
+    "TEST2",
+    "TEST2",
+    "TEST2"
+  ],
+  "news": [
+    {
+      "id": "news-1",
+      "tag": "News",
+      "title": "TEST2",
+      "text": "TEST2"
+    },
+    {
+      "id": "news-2",
+      "tag": "News",
+      "title": "TEST2",
+      "text": "TEST2"
+    },
+    {
+      "id": "news-3",
+      "tag": "News",
+      "title": "TEST2",
+      "text": "TEST2"
+    },
+    {
+      "id": "news-4",
+      "tag": "News",
+      "title": "TEST2",
+      "text": "TEST2"
+    }
+  ],
+  "photos": [],
+  "vision": {
+    "text": "TEST2TEST2"
+  },
+  "mission": {
+    "text": "TEST2TEST2"
+  },
+  "hall": {
+    "name": "TEST2TEST2"
+  }
+}
