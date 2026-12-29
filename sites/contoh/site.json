@@ -1,0 +1,85 @@
+{
+  "source": "form",
+  "draft": true,
+  "name": "contoh",
+  "short": "contoh",
+  "brand": [
+    "contoh",
+    "Residents Association"
+  ],
+  "area": "contoh",
+  "town": "contoh",
+  "state": "contoh",
+  "postcode": "contoh",
+  "founded": "contoh",
+  "ros": "contoh",
+  "address": [
+    "contoh"
+  ],
+  "phone": "contoh",
+  "email": "contoh",
+  "about": [
+    "contohcontohcontohcontohcontoh"
+  ],
+  "activities": [
+    "contoh"
+  ],
+  "officers": [
+    [
+      "contoh",
+      "contoh"
+    ],
+    [
+      "contoh",
+      "contoh"
+    ]
+  ],
+  "members": [],
+  "news": [
+    {
+      "id": "news-1",
+      "tag": "News",
+      "title": "contoh",
+      "text": "contoh"
+    },
+    {
+      "id": "news-2",
+      "tag": "News",
+      "title": "contoh",
+      "text": "contoh"
+    },
+    {
+      "id": "news-3",
+      "tag": "News",
+      "title": "contoh",
+      "text": "contoh"
+    }
+  ],
+  "photos": [
+    {
+      "file": "committee.jpg",
+      "caption": "Our committee"
+    },
+    {
+      "file": "photo-1.jpg",
+      "caption": ""
+    }
+  ],
+  "theme": {
+    "colour": "#14558f",
+    "accent": "#b0541a",
+    "style": "friendly"
+  },
+  "vision": {
+    "text": "contohcontohcontohcontoh"
+  },
+  "mission": {
+    "text": "contoh"
+  },
+  "hall": {
+    "name": "contoh"
+  },
+  "logo": "logo.jpg",
+  "committeePhoto": "committee.jpg",
+  "heroImage": "photo-1.jpg"
+}
