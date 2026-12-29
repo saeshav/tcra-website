@@ -17,6 +17,7 @@ const ROOT = path.join(__dirname, '..');
 const SITES = process.env.SITES_DIR || path.join(ROOT, 'sites');
 const DIST = process.env.DIST_DIR || path.join(ROOT, 'dist');
 const TEMPLATE = path.join(ROOT, 'template');
+const THEME = require('../template/js/theme.js');
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,48}$/;
 const FILE = /^[a-z0-9][a-z0-9._-]*\.(jpg|jpeg|png|pdf)$/i;
@@ -81,7 +82,11 @@ function buildSite(slug, cfg, outDir) {
   };
   const CROP = 'aspect-ratio:16/10;object-position:center 60%';
   const emblem = has(cfg.emblem) ? cfg.emblem : (has(cfg.logo) ? cfg.logo : '');
-  const emblemImg = emblem ? `<img src="images/${emblem}" alt="" width="58" height="46">` : '';
+  const theme = cfg.theme || null;
+  const styleName = theme && THEME.STYLES.includes(theme.style) ? theme.style : 'classic';
+  const emblemImg = emblem
+    ? `<img src="images/${emblem}" alt=""${has(cfg.emblem) ? '' : (theme ? ' class="logo-fit"' : '')} width="58" height="46">`
+    : `<span class="badge" aria-hidden="true">${esc(initials(cfg.area || cfg.name))}</span>`;
   const siteUrl = /^https:\/\/[^\s"<>]+$/.test(cfg.siteUrl || '') ? cfg.siteUrl.replace(/\/$/, '') : '';
   const form = /^[a-z0-9/._-]+\.pdf$/i.test(cfg.membershipForm || '') ? cfg.membershipForm : '';
 
@@ -118,7 +123,7 @@ function buildSite(slug, cfg, outDir) {
     if (siteUrl) { org.url = `${siteUrl}/`; if (has(cfg.logo)) org.logo = `${siteUrl}/images/${cfg.logo}`; }
     const jsonLd = JSON.stringify(org).replace(/</g, '\\u003c');
     return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en"${styleName === 'classic' ? '' : ` data-style="${styleName}"`}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -129,8 +134,8 @@ function buildSite(slug, cfg, outDir) {
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="${SITE}">
   <meta property="og:locale" content="en_MY">${pageUrl ? `\n  <meta property="og:url" content="${pageUrl}">` : ''}${ogImage ? `\n  <meta property="og:image" content="${ogImage}">` : ''}
-  <meta name="theme-color" content="#1f5c3a">${emblem ? `\n  <link rel="icon" href="images/${emblem}">` : ''}
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="${theme ? THEME.variables(theme.colour, theme.accent)['--green-700'] : '#1f5c3a'}">${emblem ? `\n  <link rel="icon" href="images/${emblem}">` : ''}
+  <link rel="stylesheet" href="css/style.css">${theme ? `\n  <style>${THEME.css(theme.colour, theme.accent)}</style>` : ''}
   <script type="application/ld+json">
   ${jsonLd}
   </script>
@@ -735,6 +740,7 @@ let failed = 0;
 let primarySeen = false;
 for (const slug of fs.readdirSync(SITES).sort()) {
   try {
+    if (slug === 'create') throw new Error('"create" is reserved for the form page');
     if (!SLUG.test(slug)) throw new Error('folder name must be lower-case letters, numbers and hyphens');
     const cfg = JSON.parse(fs.readFileSync(path.join(SITES, slug, 'site.json'), 'utf8'));
     if (!cfg.name) throw new Error('"name" is missing');
@@ -747,4 +753,12 @@ for (const slug of fs.readdirSync(SITES).sort()) {
     console.error(`FAILED ${slug}: ${err.message}`);
   }
 }
+/* The "create your website" page. */
+const settings = JSON.parse(fs.readFileSync(path.join(TEMPLATE, 'settings.json'), 'utf8'));
+const endpoint = /^https:\/\/script\.google\.com\/[\w\/.-]+\/exec$/.test(settings.formEndpoint || '') ? settings.formEndpoint : '';
+const createDir = path.join(DIST, 'create');
+fs.cpSync(path.join(TEMPLATE, 'create'), createDir, { recursive: true });
+fs.writeFileSync(path.join(createDir, 'index.html'), fs.readFileSync(path.join(createDir, 'index.html'), 'utf8').replace('{{ENDPOINT}}', endpoint), 'utf8');
+for (const file of ['css/style.css', 'js/theme.js']) fs.cpSync(path.join(TEMPLATE, file), path.join(createDir, path.basename(file)));
+console.log(`built the create page${endpoint ? '' : ' (not connected: set formEndpoint in template/settings.json)'}`);
 if (failed) process.exitCode = 1;

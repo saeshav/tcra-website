@@ -24,9 +24,22 @@ Preview locally: `node tools/build.js`, then serve `dist/` with any static web s
 6. Reload the Sheet, then **Websites > Create the form**. Approve the permissions Google asks for.
 7. Open the form and add three **File upload** questions titled exactly `Logo`, `Committee photo` and `Gallery photos` (images only, 5 MB maximum). Google does not allow a script to add these.
 
+## The form on the website (recommended)
+
+Committees use `<Pages address>/create/`: no Google sign-in, a choice of colours, style and logo, and a live preview. Submissions land in the "Website submissions" tab of the same Sheet.
+
+1. Paste the latest `apps-script/Code.gs` into Apps Script and save.
+2. Script properties: add `ACCESS_CODE`, a word you give to each committee.
+3. **Deploy > New deployment > Web app.** Execute as: **Me**. Who has access: **Anyone**. Copy the address ending in `/exec`.
+4. Put that address in `template/settings.json` as `formEndpoint`, then commit and push.
+
+After changing the script later, use **Deploy > Manage deployments > Edit > New version**, so the address stays the same.
+
+Look options are saved per site as `"theme": { "colour": "#14558f", "accent": "#b0541a", "style": "classic | modern | friendly" }`.
+
 ## Publishing a submission
 
-1. Open the response Sheet and read the row. Check the text and photos.
+1. Open the response Sheet and read the row. Check the text and photos (open the tab the submission is in).
 2. Optional: type a web address in the "Web address (optional)" column (otherwise the neighbourhood name is used).
 3. Click a cell in the row, then **Websites > Publish selected row**.
 4. The site is live a few minutes later. The result is written in "Publish status".
@@ -37,7 +50,7 @@ To change a site, edit the row and publish it again. To remove one, delete its f
 
 - The repository is public: everything published, including photos, is visible to anyone.
 - Photos must be JPG or PNG (iPhone HEIC files need converting). Camera location data is removed before upload.
-- One colour theme. Membership fee, hall rates, activity times and the contact form still show placeholders.
+- Membership fee, hall rates, activity times and the contact form still show placeholders.
 - Form-built sites are marked `noindex`, so search engines skip them.
 - GitHub Pages is not meant for running a commercial hosting service. Move to a proper platform before charging anyone.
 

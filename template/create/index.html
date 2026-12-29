@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create your residents association website</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="create.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <main id="main" tabindex="-1">
+    <section class="page-hero">
+      <div class="container">
+        <h1>Create your association website</h1>
+        <p>Fill in your details, choose a look and send. We check everything before it goes online.</p>
+      </div>
+    </section>
+
+    <div class="container create-layout">
+      <form id="create" novalidate data-endpoint="{{ENDPOINT}}">
+        <p class="callout">Everything you enter here will be on a <strong>public website</strong>. Do not include IC numbers, home addresses of individuals or other private information.</p>
+
+        <fieldset>
+          <legend>1. Your association</legend>
+          <div class="field"><label for="name">Association name <span class="req">(required)</span></label><input type="text" id="name" required></div>
+          <div class="field"><label for="short">Short name, e.g. TCRA</label><input type="text" id="short" maxlength="12"></div>
+          <div class="field"><label for="area">Neighbourhood <span class="req">(required, becomes your web address)</span></label><input type="text" id="area" required></div>
+          <div class="field"><label for="town">Town <span class="req">(required)</span></label><input type="text" id="town" required></div>
+          <div class="field"><label for="state">State <span class="req">(required)</span></label><input type="text" id="state" required></div>
+          <div class="field"><label for="postcode">Postcode</label><input type="text" id="postcode" inputmode="numeric"></div>
+          <div class="field"><label for="founded">Year established</label><input type="text" id="founded" inputmode="numeric"></div>
+          <div class="field"><label for="ros">ROS registration number</label><input type="text" id="ros"></div>
+          <div class="field"><label for="address">Address, one line per row <span class="req">(required)</span></label><textarea id="address" required></textarea></div>
+          <div class="field"><label for="phone">Public phone number</label><input type="tel" id="phone"></div>
+          <div class="field"><label for="email">Public email address</label><input type="email" id="email"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>2. Choose your look</legend>
+          <p class="label" id="colour-label">Colour theme</p>
+          <div class="swatches" id="swatches" role="group" aria-labelledby="colour-label"></div>
+          <div class="colour-pickers">
+            <div class="field"><label for="colour">Main colour</label><input type="color" id="colour" value="#1f5c3a"></div>
+            <div class="field"><label for="accent">Button colour</label><input type="color" id="accent" value="#a8520a"></div>
+          </div>
+          <p class="form-note">Very light colours are darkened automatically so the words stay readable.</p>
+          <div class="field"><label for="style">Style</label>
+            <select id="style">
+              <option value="classic">Classic: elegant headings</option>
+              <option value="modern">Modern: sharp and clean</option>
+              <option value="friendly">Friendly: rounded and centred</option>
+            </select>
+          </div>
+          <div class="field"><label for="logo">Logo (JPG or PNG)</label><input type="file" id="logo" accept="image/jpeg,image/png"><p class="form-note">No logo? We show your initials instead.</p></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>3. Words and people</legend>
+          <div class="field"><label for="about">About your association</label><textarea id="about"></textarea></div>
+          <div class="field"><label for="vision">Vision</label><textarea id="vision"></textarea></div>
+          <div class="field"><label for="mission">Mission</label><textarea id="mission"></textarea></div>
+          <div class="field"><label for="activities">Activities, one per line</label><textarea id="activities"></textarea></div>
+          <div class="field"><label for="hall">Community hall name (leave empty if none)</label><input type="text" id="hall"></div>
+          <div class="field"><label for="committee">Committee, one per line <span class="req">(required)</span></label><textarea id="committee" required placeholder="Chairman: Ali bin Abu&#10;Secretary: Mei Ling&#10;Member: Kumar"></textarea></div>
+          <div class="field"><label for="news">News, one per line: Title | What happened</label><textarea id="news"></textarea></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>4. Photos</legend>
+          <div class="field"><label for="committeePhoto">Committee photo</label><input type="file" id="committeePhoto" accept="image/jpeg,image/png"></div>
+          <div class="field"><label for="photos">Gallery photos (up to 8, the first becomes the banner)</label><input type="file" id="photos" accept="image/jpeg,image/png" multiple></div>
+          <div class="thumbs" id="thumbs"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>5. Send</legend>
+          <label class="check"><input type="checkbox" id="consent" required> The committee members and people in the photos agree to these details and photos being published online.</label>
+          <div class="field"><label for="code">Access code <span class="req">(given to your committee)</span></label><input type="text" id="code" required autocomplete="off"></div>
+          <button class="btn btn-primary" type="submit" id="send">Send for review</button>
+          <div class="form-status" id="status" role="status" aria-live="polite"></div>
+        </fieldset>
+      </form>
+
+      <aside class="preview-wrap" aria-label="Preview of your website">
+        <p class="label">Preview</p>
+        <div id="preview" class="preview">
+          <div class="preview-bar"><span id="p-logo" class="badge">RA</span><span class="brand-text"><strong id="p-area">Your neighbourhood</strong><span>Residents Association</span></span></div>
+          <div class="preview-hero" id="p-hero">
+            <p class="preview-title" id="p-title">Good neighbours. A safer, cleaner neighbourhood.</p>
+            <p><span class="btn btn-primary">Become a member</span></p>
+          </div>
+          <div class="preview-body"><div class="card"><p class="preview-h">What we do</p><p id="p-about">Sports, community service and a voice with the authorities.</p></div></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="create.js"></script>
+</body>
+</html>

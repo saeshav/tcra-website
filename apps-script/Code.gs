@@ -31,6 +31,9 @@ var Q = {
   committee: 'Committee (one per line, e.g. Chairman: Ali bin Abu)',
   news: 'News (one per line: Title | What happened)',
   consent: 'Permission to publish',
+  colour: 'Theme colour',
+  accent: 'Accent colour',
+  style: 'Style',
   logo: 'Logo',
   committeePhoto: 'Committee photo',
   photos: 'Gallery photos'
@@ -116,6 +119,10 @@ function buildConfig(row) {
     }),
     photos: []
   };
+  var hexColour = /^#[0-9a-f]{6}$/i;
+  if (hexColour.test(get('colour'))) {
+    cfg.theme = { colour: get('colour'), accent: hexColour.test(get('accent')) ? get('accent') : '', style: get('style') };
+  }
   if (get('vision')) cfg.vision = { text: get('vision') };
   if (get('mission')) cfg.mission = { text: get('mission') };
   if (get('hall')) cfg.hall = { name: get('hall') };
@@ -175,6 +182,7 @@ function readUploads(cell, limit) {
     var m = s.match(/[-\w]{25,}/);
     return m && m[0];
   }).filter(Boolean).slice(0, limit);
+  if (!ids.length && String(cell || '').trim()) throw new Error('Could not read an uploaded photo link: ' + cell);
   return ids.map(function (id) {
     var file = DriveApp.getFileById(id);
     if (file.getSize() > MAX_BYTES) throw new Error(file.getName() + ' is larger than 5 MB');
@@ -263,7 +271,9 @@ function publishSelected() {
     var slug = slugify(row[SLUG_COL] || cfg.area);
     if (!slug) throw new Error('Type a web address in "' + SLUG_COL + '" using letters and numbers');
 
-    var ok = ui.alert('Publish to the public internet?', cfg.name + '\nWeb address ending: /' + slug + '/\n\nHave you checked the text and photos?', ui.ButtonSet.YES_NO);
+    if (slug === 'create') throw new Error('"create" is reserved. Type a different web address.');
+    var uploads = [Q.logo, Q.committeePhoto, Q.photos].map(function (h) { return String(row[h] || '').split(',').filter(function (s) { return s.trim(); }).length; });
+    var ok = ui.alert('Publish to the public internet?', cfg.name + '\nWeb address ending: /' + slug + '/\nPhotos: logo ' + uploads[0] + ', committee ' + uploads[1] + ', gallery ' + uploads[2] + '\n\nHave you checked the text and photos?', ui.ButtonSet.YES_NO);
     if (ok !== ui.Button.YES) return;
 
     var images = [];
@@ -286,6 +296,75 @@ function publishSelected() {
   } catch (err) {
     sheet.getRange(r, statusCol).setValue('Failed: ' + err.message);
     ui.alert('Not published: ' + err.message);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- Submissions from the website's own form ----------
+   Deploy > New deployment > Web app, execute as: Me, access: Anyone.
+   Also needs the script property ACCESS_CODE (a word you give to each committee).
+   Submissions only go into the sheet; publishing still needs your approval. */
+
+var WEB_SHEET = 'Website submissions';
+var WEB_LIMIT = 200;
+
+function reply(data) {
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Stored with a leading apostrophe so that nothing typed by a visitor can run as a sheet formula.
+function asText(value) {
+  var s = String(value == null ? '' : value).slice(0, 5000);
+  return s ? "'" + s : '';
+}
+
+function uploadFolder() {
+  var found = DriveApp.getFoldersByName('RA website uploads');
+  return found.hasNext() ? found.next() : DriveApp.createFolder('RA website uploads');
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var data = JSON.parse(e.postData.contents);
+    var code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE');
+    if (!code || String(data.code || '').trim() !== code) return reply({ ok: false, error: 'That access code is not right.' });
+
+    var row = {};
+    Object.keys(Q).forEach(function (key) { row[Q[key]] = String((data.fields || {})[key] || '').slice(0, 5000); });
+    buildConfig(row); // same checks as at publishing time
+
+    var images = [];
+    [['logo', 1], ['committeePhoto', 1], ['photos', MAX_PHOTOS]].forEach(function (spec) {
+      ((data.files || {})[spec[0]] || []).slice(0, spec[1]).forEach(function (base64) {
+        var bytes = Utilities.base64Decode(base64);
+        if (bytes.length > MAX_BYTES) throw new Error('A photo is larger than 5 MB');
+        images.push({ key: spec[0], img: cleanImage(bytes) });
+      });
+    });
+
+    lock.waitLock(30000);
+    var book = SpreadsheetApp.getActive();
+    var sheet = book.getSheetByName(WEB_SHEET) || book.insertSheet(WEB_SHEET);
+    var headers = ['Timestamp'].concat(Object.keys(Q).map(function (key) { return Q[key]; }), [SLUG_COL, STATUS]);
+    if (sheet.getLastRow() === 0) sheet.appendRow(headers);
+    if (sheet.getLastRow() > WEB_LIMIT) throw new Error('The form is full. Please contact us.');
+
+    var folder = uploadFolder();
+    var links = {};
+    images.forEach(function (item, i) {
+      var type = item.img.ext === 'png' ? 'image/png' : 'image/jpeg';
+      var file = folder.createFile(Utilities.newBlob(item.img.bytes, type, Date.now() + '-' + item.key + '-' + i + '.' + item.img.ext));
+      (links[item.key] = links[item.key] || []).push(file.getUrl());
+    });
+    Object.keys(links).forEach(function (key) { row[Q[key]] = links[key].join(', '); });
+
+    var first = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+    sheet.appendRow(first.map(function (h) { return h === 'Timestamp' ? new Date() : asText(row[h]); }));
+    return reply({ ok: true });
+  } catch (err) {
+    return reply({ ok: false, error: err.message });
   } finally {
     lock.releaseLock();
   }

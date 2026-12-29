@@ -141,13 +141,13 @@ main:focus { outline: none; }
 /* ---------- Hero ---------- */
 .hero {
   position: relative; color: #fff; isolation: isolate;
-  background: var(--green-900) url("../images/community-gotong-royong.jpg") center 40% / cover no-repeat;
+  background: var(--green-900) center 40% / cover no-repeat;
 }
 .hero::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(100deg, rgba(10, 40, 24, .92) 0%, rgba(10, 40, 24, .82) 50%, rgba(10, 40, 24, .5) 100%);
+  background: linear-gradient(100deg, var(--green-900) 0%, var(--green-900) 30%, transparent 160%); opacity: .9;
 }
-@media (max-width: 860px) { .hero::before { background: rgba(10, 40, 24, .84); } } /* text spans the full width on small screens */
+@media (max-width: 860px) { .hero::before { background: var(--green-900); opacity: .86; } } /* text spans the full width on small screens */
 .hero-inner { padding: clamp(4rem, 10vw, 7.5rem) 0; max-width: 40rem; }
 .hero h1 { color: #fff; }
 .hero p.lead { font-size: 1.25rem; color: #eef6f0; }
@@ -335,3 +335,17 @@ textarea { min-height: 150px; resize: vertical; }
   .site-header, .site-footer, .hero::before, .nav-toggle { display: none; }
   body { background: #fff; font-size: 12pt; }
 }
+
+/* ---------- Look options chosen by each association ---------- */
+.brand img.logo-fit, .footer-brand img.logo-fit { width: 52px; height: 52px; object-fit: contain; object-position: center; }
+.badge { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--green-700); color: #fff; border: 2px solid #fff; font-family: var(--font-head); font-weight: 700; font-size: 1.05rem; }
+
+[data-style="modern"] { --radius: 4px; --font-head: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+[data-style="modern"] .btn, [data-style="modern"] .main-nav a { border-radius: 4px; }
+[data-style="modern"] .badge { border-radius: 6px; }
+[data-style="modern"] h1, [data-style="modern"] h2 { letter-spacing: -.02em; }
+
+[data-style="friendly"] { --radius: 26px; --font-head: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; --font-body: Verdana, "Segoe UI", system-ui, sans-serif; }
+[data-style="friendly"] body, body[data-style="friendly"] { font-size: 1.05rem; }
+[data-style="friendly"] .hero-inner { max-width: 46rem; margin-inline: auto; text-align: center; }
+[data-style="friendly"] .hero-inner .btn-row { justify-content: center; }
