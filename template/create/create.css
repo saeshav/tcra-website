@@ -29,3 +29,6 @@ input[type="file"] { font: inherit; max-width: 100%; }
 .preview-h { font-family: var(--font-head); font-weight: 700; color: var(--green-900); font-size: 1.2rem; margin: 0 0 .3rem; }
 .preview[data-style="modern"] .btn { border-radius: 4px; }
 .preview[data-style="friendly"] .preview-hero { text-align: center; }
+.edit-box { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; padding: .9rem 1.4rem; margin-bottom: 1.5rem; }
+.edit-box summary { font-weight: 700; cursor: pointer; }
+.current-group { margin-bottom: 1rem; }

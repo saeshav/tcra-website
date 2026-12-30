@@ -22,6 +22,15 @@
       <form id="create" novalidate data-endpoint="{{ENDPOINT}}">
         <p class="callout">Everything you enter here will be on a <strong>public website</strong>. Do not include IC numbers, home addresses of individuals or other private information.</p>
 
+        <details class="edit-box" id="edit-box">
+          <summary>Already have a website? Change it</summary>
+          <p class="form-note">Enter the last part of your web address and the edit code we gave your committee.</p>
+          <div class="field"><label for="edit-slug">Web address ending, e.g. taman-contoh</label><input type="text" id="edit-slug" autocomplete="off"></div>
+          <div class="field"><label for="edit-code">Edit code</label><input type="text" id="edit-code" autocomplete="off"></div>
+          <button class="btn btn-ghost" type="button" id="load">Open my website</button>
+          <div class="form-status" id="load-status" role="status" aria-live="polite"></div>
+        </details>
+
         <fieldset>
           <legend>1. Your association</legend>
           <div class="field"><label for="name">Association name <span class="req">(required)</span></label><input type="text" id="name" required></div>
@@ -69,6 +78,10 @@
 
         <fieldset>
           <legend>4. Photos</legend>
+          <div id="current" hidden>
+            <p class="form-note">These are on your website now. They stay unless you choose new ones above or below, or tick Remove.</p>
+            <div id="current-list"></div>
+          </div>
           <div class="field"><label for="committeePhoto">Committee photo</label><input type="file" id="committeePhoto" accept="image/jpeg,image/png"></div>
           <div class="field"><label for="photos">Gallery photos (up to 8, the first becomes the banner)</label><input type="file" id="photos" accept="image/jpeg,image/png" multiple></div>
           <div class="thumbs" id="thumbs"></div>
@@ -77,7 +90,7 @@
         <fieldset>
           <legend>5. Send</legend>
           <label class="check"><input type="checkbox" id="consent" required> The committee members and people in the photos agree to these details and photos being published online.</label>
-          <div class="field"><label for="code">Access code <span class="req">(given to your committee)</span></label><input type="text" id="code" required autocomplete="off"></div>
+          <div class="field" id="code-field"><label for="code">Access code <span class="req">(given to your committee)</span></label><input type="text" id="code" required autocomplete="off"></div>
           <button class="btn btn-primary" type="submit" id="send">Send for review</button>
           <div class="form-status" id="status" role="status" aria-live="polite"></div>
         </fieldset>

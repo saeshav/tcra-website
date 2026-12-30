@@ -5,6 +5,13 @@
   var FIELDS = ['name', 'short', 'area', 'town', 'state', 'postcode', 'founded', 'ros', 'address', 'phone', 'email',
     'about', 'vision', 'mission', 'activities', 'hall', 'committee', 'news', 'colour', 'accent', 'style'];
   var files = { logo: [], committeePhoto: [], photos: [] };
+  var site = null; // set while editing an existing website
+  function currentUrl(key) {
+    var box = $('remove-' + key);
+    if (!site || (box && box.checked)) return '';
+    var file = key === 'photos' ? site.images.photos[0] : site.images[key];
+    return file ? '../' + site.slug + '/images/' + encodeURIComponent(file) : '';
+  }
 
   function say(message, isError) {
     status.textContent = message;
@@ -22,11 +29,11 @@
     $('p-title').textContent = 'Good neighbours. A safer, cleaner ' + (area || 'neighbourhood') + '.';
     $('p-about').textContent = $('about').value.trim().slice(0, 140) || 'Sports, community service and a voice with the authorities.';
 
-    var old = $('p-logo'), logo = files.logo[0], mark;
+    var old = $('p-logo'), logo = files.logo[0] ? files.logo[0].url : currentUrl('logo'), mark;
     if (logo) {
       mark = document.createElement('img');
       mark.alt = '';
-      mark.src = logo.url;
+      mark.src = logo;
     } else {
       mark = document.createElement('span');
       mark.className = 'badge';
@@ -34,7 +41,8 @@
     }
     mark.id = 'p-logo';
     old.replaceWith(mark);
-    $('p-hero').style.backgroundImage = files.photos[0] ? 'url("' + files.photos[0].url + '")' : '';
+    var banner = files.photos[0] ? files.photos[0].url : currentUrl('photos');
+    $('p-hero').style.backgroundImage = banner ? 'url("' + banner + '")' : '';
 
     Array.prototype.forEach.call(document.querySelectorAll('.swatch'), function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.colour === $('colour').value && b.dataset.accent === $('accent').value));
@@ -109,6 +117,76 @@
 
   form.addEventListener('input', update);
 
+  /* ---------- Editing an existing website ---------- */
+  function post(body) {
+    // text/plain keeps this a "simple" request, which Apps Script accepts from another site.
+    return fetch(form.dataset.endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (res) { return res.json(); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.error || 'Something went wrong.');
+        return result;
+      });
+  }
+
+  function showCurrent() {
+    var names = { logo: 'Logo', committeePhoto: 'Committee photo', photos: 'Gallery photos' };
+    var groups = Object.keys(names).map(function (key) {
+      var list = [].concat(site.images[key] || []);
+      if (!list.length) return null;
+      var group = document.createElement('div');
+      group.className = 'current-group';
+      var thumbs = document.createElement('div');
+      thumbs.className = 'thumbs';
+      list.forEach(function (file) {
+        var img = document.createElement('img');
+        img.src = '../' + site.slug + '/images/' + encodeURIComponent(file);
+        img.alt = 'Current ' + names[key].toLowerCase();
+        thumbs.append(img);
+      });
+      var label = document.createElement('label');
+      label.className = 'check';
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.id = 'remove-' + key;
+      label.append(box, 'Remove ' + names[key].toLowerCase());
+      group.append(thumbs, label);
+      return group;
+    }).filter(Boolean);
+    $('current-list').replaceChildren.apply($('current-list'), groups);
+    $('current').hidden = !groups.length;
+  }
+
+  function loadStatus(message, isError) {
+    $('load-status').textContent = message;
+    $('load-status').className = 'form-status show' + (isError ? ' error' : '');
+  }
+
+  function load() {
+    var slug = $('edit-slug').value.trim().replace(/\/+$/, '').split('/').pop().toLowerCase();
+    var editCode = $('edit-code').value.trim();
+    if (!slug || !editCode) { loadStatus('Enter both the web address and the edit code.', true); return; }
+    if (!form.dataset.endpoint) { loadStatus('This form is not connected yet.', true); return; }
+    $('load').disabled = true;
+    loadStatus('Opening your website…');
+    post({ action: 'load', slug: slug, editCode: editCode }).then(function (result) {
+      site = { slug: slug, editCode: editCode, images: result.images };
+      FIELDS.forEach(function (id) { if (result.fields[id]) $(id).value = result.fields[id]; });
+      showCurrent();
+      $('code').required = false;
+      $('code-field').hidden = true;
+      $('send').textContent = 'Send changes for review';
+      loadStatus('Loaded. Change what you need below, then send. Your web address stays the same.');
+      update();
+    }).catch(function (err) {
+      loadStatus(err.message, true);
+    }).then(function () { $('load').disabled = false; });
+  }
+
+  $('load').addEventListener('click', load);
+  $('edit-box').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); load(); }
+  });
+
   /* ---------- Send ---------- */
   form.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -133,14 +211,15 @@
       FIELDS.forEach(function (id) { fields[id] = $(id).value.trim(); });
       var data = {};
       Object.keys(files).forEach(function (k) { data[k] = files[k].map(function (f) { return f.data; }); });
-      // text/plain keeps this a "simple" request, which Apps Script accepts from another site.
-      return fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ code: $('code').value.trim(), fields: fields, files: data })
-      });
-    }).then(function (res) { return res.json(); }).then(function (result) {
-      if (!result.ok) throw new Error(result.error || 'Something went wrong.');
+      var body = { code: $('code').value.trim(), fields: fields, files: data };
+      if (site) {
+        body.action = 'edit';
+        body.slug = site.slug;
+        body.editCode = site.editCode;
+        body.remove = Object.keys(files).filter(function (k) { var box = $('remove-' + k); return box && box.checked; });
+      }
+      return post(body);
+    }).then(function () {
       say('Sent. We will check your details and then publish your website.');
     }).catch(function (err) {
       button.disabled = false;

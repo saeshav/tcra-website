@@ -46,6 +46,10 @@ Look options are saved per site as `"theme": { "colour": "#14558f", "accent": "#
 
 To change a site, edit the row and publish it again. To remove one, delete its folder under `sites/` and push (it remains in the Git history; ask GitHub support or recreate the repository if it must be erased).
 
+## Committees changing their site
+
+Publishing a site creates an edit code, shown in the message and kept in the "Edit codes" tab. Give it to that committee only. On `/create/` they open "Already have a website?", enter the web address ending and the code, change what they need and send. The change arrives as a new row (column "Edit of website"); publish it like any other. Photos they do not replace or remove are kept. To cancel a code, delete its row; publishing the site again makes a new one.
+
 ## Limits of the pilot
 
 - The repository is public: everything published, including photos, is visible to anyone.

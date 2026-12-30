@@ -44,6 +44,9 @@ var STATUS = 'Publish status';
 var SLUG_COL = 'Web address (optional)';
 var MAX_PHOTOS = 8;
 var MAX_BYTES = 5 * 1024 * 1024;
+var EDIT_COL = 'Edit of website';
+var REMOVE_COL = 'Remove photos';
+var CODE_SHEET = 'Edit codes';
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Websites')
@@ -209,24 +212,108 @@ function github(method, path, body) {
   return JSON.parse(res.getContentText());
 }
 
+function readSite(slug) {
+  var file = github('get', '/contents/sites/' + slug + '/site.json?ref=main');
+  return file && JSON.parse(Utilities.newBlob(Utilities.base64Decode(file.content.replace(/\s/g, ''))).getDataAsString());
+}
+
+/* ---------- Editing a published site ---------- */
+
+// Each site has its own code, kept in a tab only you can see.
+function findCode(slug) {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(CODE_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return '';
+  var found = sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getDisplayValues().filter(function (r) { return r[0] === slug; })[0];
+  return found ? found[2] : '';
+}
+
+function issueCode(slug, name) {
+  var code = findCode(slug);
+  if (code) return code;
+  var book = SpreadsheetApp.getActive();
+  var sheet = book.getSheetByName(CODE_SHEET);
+  if (!sheet) {
+    var current = book.getActiveSheet();
+    sheet = book.insertSheet(CODE_SHEET);
+    sheet.appendRow(['Web address', 'Association', 'Edit code']);
+    book.setActiveSheet(current);
+  }
+  code = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+  sheet.appendRow([asText(slug), asText(name), asText(code)]);
+  return code;
+}
+
+// The reverse of buildConfig: what the form shows when a committee edits its site.
+function toFields(cfg) {
+  var join = function (list) { return (list || []).join('\n'); };
+  var theme = cfg.theme || {};
+  return {
+    name: cfg.name, short: cfg.short === cfg.name ? '' : cfg.short, area: cfg.area, town: cfg.town, state: cfg.state,
+    postcode: cfg.postcode, founded: cfg.founded, ros: cfg.ros, address: join(cfg.address), phone: cfg.phone, email: cfg.email,
+    about: join(cfg.about), vision: cfg.vision ? cfg.vision.text : '', mission: cfg.mission ? cfg.mission.text : '',
+    activities: join(cfg.activities), hall: cfg.hall ? cfg.hall.name : '',
+    committee: join((cfg.officers || []).map(function (o) { return o[0] + ': ' + o[1]; })
+      .concat((cfg.members || []).map(function (m) { return 'Member: ' + m; }))),
+    news: join((cfg.news || []).map(function (n) { return n.text && n.text !== n.title ? n.title + ' | ' + n.text : n.title; })),
+    colour: theme.colour || '', accent: theme.accent || '', style: theme.style || ''
+  };
+}
+
+function galleryOf(cfg) {
+  return (cfg.photos || []).filter(function (p) { return p.file !== cfg.committeePhoto; });
+}
+
+// New details replace old ones. Photos stay unless replaced or removed, and anything
+// you added to site.json by hand (which the form does not ask about) is kept.
+function mergeEdit(old, cfg, removed) {
+  var gone = function (key) { return removed.indexOf(key) >= 0; };
+  var logo = cfg.logo || (gone('logo') ? '' : old.logo);
+  var committee = cfg.committeePhoto || (gone('committeePhoto') ? '' : old.committeePhoto);
+  var gallery = galleryOf(cfg);
+  if (!gallery.length && !gone('photos')) gallery = galleryOf(old);
+
+  var out = {};
+  Object.keys(old).forEach(function (k) { out[k] = old[k]; });
+  ['theme', 'vision', 'mission', 'hall', 'logo', 'committeePhoto', 'heroImage'].forEach(function (k) { delete out[k]; });
+  Object.keys(cfg).forEach(function (k) { out[k] = cfg[k]; });
+
+  var extend = function (a, b) {
+    var x = {};
+    [a || {}, b].forEach(function (o) { Object.keys(o).forEach(function (k) { x[k] = o[k]; }); });
+    return x;
+  };
+  if (cfg.vision) out.vision = extend(old.vision, cfg.vision);
+  if (cfg.mission) out.mission = extend(old.mission, cfg.mission);
+  if (cfg.hall && old.hall && old.hall.name === cfg.hall.name) out.hall = extend(old.hall, cfg.hall);
+  out.news = cfg.news.map(function (n) {
+    var before = (old.news || []).filter(function (o) { return o.title === n.title; })[0];
+    return before ? extend(before, { text: n.text }) : n;
+  });
+
+  if (logo) out.logo = logo;
+  if (committee) out.committeePhoto = committee;
+  out.photos = (committee ? [{ file: committee, caption: 'Our committee' }] : []).concat(gallery);
+  if (gallery.length) out.heroImage = gallery[0].file;
+  return out;
+}
+
 // One commit containing the site's data and photos. Old photos that are no longer used are removed.
-function commitSite(slug, cfg, images) {
+function commitSite(slug, cfg, images, isEdit) {
   var head = github('get', '/git/ref/heads/main').object.sha;
   var baseTree = github('get', '/git/commits/' + head).tree.sha;
   var folder = 'sites/' + slug + '/';
 
-  var existing = github('get', '/contents/' + folder + 'site.json?ref=main');
-  if (existing) {
-    var old = JSON.parse(Utilities.newBlob(Utilities.base64Decode(existing.content.replace(/\s/g, ''))).getDataAsString());
-    if (old.source !== 'form' || old.name !== cfg.name) {
-      throw new Error('The web address "' + slug + '" already belongs to another site. Type a different one in "' + SLUG_COL + '".');
-    }
+  var old = readSite(slug);
+  if (old && (old.source !== 'form' || (!isEdit && old.name !== cfg.name))) {
+    throw new Error('The web address "' + slug + '" already belongs to another site. Type a different one in "' + SLUG_COL + '".');
   }
 
   var tree = [{ path: folder + 'site.json', mode: '100644', type: 'blob', content: JSON.stringify(cfg, null, 2) + '\n' }];
   var keep = {};
+  [cfg.logo, cfg.committeePhoto, cfg.heroImage, cfg.emblem, cfg.ogImage, cfg.hall && cfg.hall.photo]
+    .concat((cfg.photos || []).map(function (p) { return p.file; }), (cfg.news || []).map(function (n) { return n.image; }))
+    .forEach(function (name) { if (name) keep[name] = true; });
   images.forEach(function (img) {
-    keep[img.name] = true;
     var blob = github('post', '/git/blobs', { content: Utilities.base64Encode(img.bytes), encoding: 'base64' });
     tree.push({ path: folder + 'images/' + img.name, mode: '100644', type: 'blob', sha: blob.sha });
   });
@@ -268,12 +355,16 @@ function publishSelected() {
   lock.waitLock(30000);
   try {
     var cfg = buildConfig(row);
-    var slug = slugify(row[SLUG_COL] || cfg.area);
+    var editOf = slugify(row[EDIT_COL]);
+    var slug = editOf || slugify(row[SLUG_COL] || cfg.area);
     if (!slug) throw new Error('Type a web address in "' + SLUG_COL + '" using letters and numbers');
 
     if (slug === 'create') throw new Error('"create" is reserved. Type a different web address.');
     var uploads = [Q.logo, Q.committeePhoto, Q.photos].map(function (h) { return String(row[h] || '').split(',').filter(function (s) { return s.trim(); }).length; });
-    var ok = ui.alert('Publish to the public internet?', cfg.name + '\nWeb address ending: /' + slug + '/\nPhotos: logo ' + uploads[0] + ', committee ' + uploads[1] + ', gallery ' + uploads[2] + '\n\nHave you checked the text and photos?', ui.ButtonSet.YES_NO);
+    var old = readSite(slug);
+    if (editOf && (!old || old.source !== 'form')) throw new Error('There is no website to edit at /' + slug + '/');
+    var kind = editOf ? 'CHANGES to an existing website (photos not replaced are kept)' : (old ? 'This REPLACES the existing website at this address' : 'New website');
+    var ok = ui.alert('Publish to the public internet?', kind + '\n' + cfg.name + '\nWeb address ending: /' + slug + '/\nNew photos: logo ' + uploads[0] + ', committee ' + uploads[1] + ', gallery ' + uploads[2] + '\n\nHave you checked the text and photos?', ui.ButtonSet.YES_NO);
     if (ok !== ui.Button.YES) return;
 
     var images = [];
@@ -289,10 +380,12 @@ function publishSelected() {
       if (i === 0) cfg.heroImage = file;
     });
 
-    commitSite(slug, cfg, images);
+    if (editOf) cfg = mergeEdit(old, cfg, String(row[REMOVE_COL] || '').split(','));
+    commitSite(slug, cfg, images, !!editOf);
+    var code = issueCode(slug, cfg.name);
     sheet.getRange(r, slugCol).setValue(slug);
     sheet.getRange(r, statusCol).setValue('Published ' + new Date().toLocaleString());
-    ui.alert('Sent. The site will be live in a few minutes at the Pages address followed by /' + slug + '/');
+    ui.alert('Sent. The site will be live in a few minutes at the Pages address followed by /' + slug + '/\n\nEdit code for the committee: ' + code + '\n(also in the "' + CODE_SHEET + '" tab)');
   } catch (err) {
     sheet.getRange(r, statusCol).setValue('Failed: ' + err.message);
     ui.alert('Not published: ' + err.message);
@@ -328,8 +421,24 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     var data = JSON.parse(e.postData.contents);
-    var code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE');
-    if (!code || String(data.code || '').trim() !== code) return reply({ ok: false, error: 'That access code is not right.' });
+    var editing = data.action === 'load' || data.action === 'edit';
+    var slug = '';
+    if (editing) {
+      slug = slugify(data.slug);
+      var expected = slug && findCode(slug);
+      if (!expected || String(data.editCode || '').trim() !== expected) return reply({ ok: false, error: 'That web address and edit code do not match.' });
+      if (data.action === 'load') {
+        var site = readSite(slug);
+        if (!site || site.source !== 'form') return reply({ ok: false, error: 'This website cannot be edited here.' });
+        return reply({ ok: true, fields: toFields(site), images: {
+          logo: site.logo || '', committeePhoto: site.committeePhoto || '',
+          photos: galleryOf(site).map(function (p) { return p.file; })
+        } });
+      }
+    } else {
+      var code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE');
+      if (!code || String(data.code || '').trim() !== code) return reply({ ok: false, error: 'That access code is not right.' });
+    }
 
     var row = {};
     Object.keys(Q).forEach(function (key) { row[Q[key]] = String((data.fields || {})[key] || '').slice(0, 5000); });
@@ -347,8 +456,14 @@ function doPost(e) {
     lock.waitLock(30000);
     var book = SpreadsheetApp.getActive();
     var sheet = book.getSheetByName(WEB_SHEET) || book.insertSheet(WEB_SHEET);
-    var headers = ['Timestamp'].concat(Object.keys(Q).map(function (key) { return Q[key]; }), [SLUG_COL, STATUS]);
-    if (sheet.getLastRow() === 0) sheet.appendRow(headers);
+    var titles = ['Timestamp'].concat(Object.keys(Q).map(function (key) { return Q[key]; }), [SLUG_COL, STATUS, EDIT_COL, REMOVE_COL]);
+    if (sheet.getLastRow() === 0) sheet.appendRow(titles);
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+    titles.forEach(function (title) { column(sheet, headers, title); }); // adds any column an older sheet lacks
+    if (editing) {
+      row[EDIT_COL] = slug;
+      row[REMOVE_COL] = (data.remove || []).filter(function (k) { return ['logo', 'committeePhoto', 'photos'].indexOf(k) >= 0; }).join(',');
+    }
     if (sheet.getLastRow() > WEB_LIMIT) throw new Error('The form is full. Please contact us.');
 
     var folder = uploadFolder();
@@ -360,8 +475,7 @@ function doPost(e) {
     });
     Object.keys(links).forEach(function (key) { row[Q[key]] = links[key].join(', '); });
 
-    var first = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
-    sheet.appendRow(first.map(function (h) { return h === 'Timestamp' ? new Date() : asText(row[h]); }));
+    sheet.appendRow(headers.map(function (h) { return h === 'Timestamp' ? new Date() : asText(row[h]); }));
     return reply({ ok: true });
   } catch (err) {
     return reply({ ok: false, error: err.message });
